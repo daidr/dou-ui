@@ -3,6 +3,7 @@ import {
   computed,
   onBeforeUnmount,
   onMounted,
+  onUpdated,
   ref,
   watch,
   type ComputedRef,
@@ -369,20 +370,24 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   const link = createScrollLink('y')
 
-  const projectedScrollLeft = (width: number) =>
-    Math.min(
+  const projectedScrollLeft = (width: number) => {
+    const el = o.chart.value
+    const domWidth = el ? Math.max(width, el.clientWidth) : width
+    return Math.min(
       Math.max(0, Math.round((viewStart.value - origin.value) * ppm.value)),
-      Math.max(0, totalWidth.value - width),
+      Math.max(0, totalWidth.value - domWidth),
     )
+  }
 
   const effectiveScrollLeft = (width: number) => {
     const el = o.chart.value
     if (!mounted.value && !pendingScrollSync.value) return scrollLeft.value
+    const domWidth = el ? Math.max(width, el.clientWidth) : width
     if (
       pendingScrollSync.value ||
       !el ||
       el.scrollWidth <= 0 ||
-      (totalWidth.value > width && el.scrollWidth <= Math.max(width, el.clientWidth))
+      (totalWidth.value - domWidth >= 1 && el.scrollWidth <= domWidth)
     )
       return projectedScrollLeft(width)
     return scrollLeft.value
@@ -390,9 +395,11 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   function writeScrollLeft(el: HTMLElement, target: number) {
     const width = chartWidth(el)
-    const max = Math.max(0, totalWidth.value - width)
+    const domWidth = Math.max(width, el.clientWidth)
+    const max = Math.max(0, totalWidth.value - domWidth)
     const clamped = Math.min(Math.max(0, Math.round(target)), max)
-    if (clamped > 0 && el.scrollWidth <= Math.max(width, el.clientWidth)) {
+    const domMax = Math.max(0, el.scrollWidth - domWidth)
+    if (clamped >= 1 && (el.scrollWidth <= domWidth || domMax + 1 < clamped)) {
       pendingScrollSync.value = true
       return
     }
@@ -666,7 +673,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
     const prevTotalWidth = totalWidth.value
     coarse.value = window.matchMedia?.('(any-pointer: coarse)').matches ?? false
     measureScrollbar()
-    const layoutChanged = origin.value !== prevOrigin || totalWidth.value !== prevTotalWidth
+    const layoutChanged =
+      pendingScrollSync.value || origin.value !== prevOrigin || totalWidth.value !== prevTotalWidth
     if (follow.value) {
       if (layoutChanged) {
         viewStart.value = now.value - currentFollowAnchor() / ppm.value
@@ -676,6 +684,14 @@ export function useTimeAxis(o: TimeAxisOptions) {
       scrollToTime(content.value.start, 48, layoutChanged)
     }
     mounted.value = true
+  })
+
+  onUpdated(() => {
+    if (!pendingScrollSync.value) return
+    const el = o.chart.value
+    if (!el) return
+    if (follow.value) viewStart.value = now.value - currentFollowAnchor(el) / ppm.value
+    writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
   })
 
   /** Fits the content once the timeline has a width, unless a `scale` or `follow` was given. */
@@ -743,7 +759,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
       e.preventDefault()
       const wanted = (anchorTime - origin.value) * ppm.value - (e.clientX - anchorX)
       const width = chartWidth(el)
-      const max = Math.max(0, totalWidth.value - width)
+      const domWidth = Math.max(width, el.clientWidth)
+      const max = Math.max(0, totalWidth.value - domWidth)
       const clamped = Math.min(Math.max(0, Math.round(wanted)), max)
       if (pendingScrollSync.value) {
         viewStart.value = origin.value + clamped / ppm.value

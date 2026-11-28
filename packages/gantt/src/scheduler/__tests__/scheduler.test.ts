@@ -1375,4 +1375,168 @@ describe('DouScheduler', () => {
         Object.defineProperty(HTMLElement.prototype, 'scrollWidth', currentScrollWidth)
     }
   })
+
+  it('defers onMounted scroll sync until DOM canvas expands on wide screens (1440px and 1800px)', async () => {
+    const origRect = HTMLElement.prototype.getBoundingClientRect
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    const origScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+    const origScrollLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollLeft')
+    let chartWidthPx = 1440
+    const leftMap = new WeakMap<HTMLElement, number>()
+    const truncatedWrites: { written: number; clamped: number; scrollWidth: number }[] = []
+
+    // Mirror real browser layout: chart scrollWidth equals the rendered .dou-gantt__canvas width
+    // and setting scrollLeft clamps to scrollWidth - clientWidth.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return this.classList.contains('dou-gantt__chart')
+        ? new DOMRect(0, 0, chartWidthPx, 400)
+        : origRect.call(this)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('dou-gantt__chart')
+          ? chartWidthPx
+          : (origClientWidth?.get?.call(this) ?? 0)
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains('dou-gantt__chart')) {
+          const canvas = this.querySelector('.dou-gantt__canvas') as HTMLElement | null
+          const width = Number.parseFloat(canvas?.style.width ?? '0') || 0
+          return Math.max(width, chartWidthPx)
+        }
+        return origScrollWidth?.get?.call(this) ?? 0
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollLeft', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains('dou-gantt__chart')) return leftMap.get(this) ?? 0
+        return origScrollLeft?.get?.call(this) ?? 0
+      },
+      set(this: HTMLElement, value: number) {
+        if (this.classList.contains('dou-gantt__chart')) {
+          const sw = this.scrollWidth
+          const max = Math.max(0, sw - chartWidthPx)
+          const clamped = Math.min(Math.max(0, value), max)
+          if (value > max + 1) truncatedWrites.push({ written: value, clamped, scrollWidth: sw })
+          leftMap.set(this, clamped)
+          return
+        }
+        origScrollLeft?.set?.call(this, value)
+      },
+    })
+
+    try {
+      // Case 1: 1440px non-follow day scale (800px fallback canvas is 6864px, 1440px canvas > 11000px)
+      chartWidthPx = 1440
+      truncatedWrites.length = 0
+      const viewports1: GanttViewport[] = []
+      const scheduler1 = ref<SchedulerExpose | null>(null)
+      const wrapper1 = mount(
+        defineComponent(
+          () => () =>
+            h(DouScheduler, {
+              ref: scheduler1,
+              modelValue: {
+                version: 1,
+                tasks: [
+                  {
+                    id: 'd1',
+                    title: '宽屏任务',
+                    resource: 'a',
+                    start: '2026-03-02',
+                    end: '2026-03-20',
+                  },
+                ],
+                links: [],
+              },
+              resources: [{ id: 'a', title: 'Agent A' }],
+              readonly: true,
+              scale: 'day',
+              follow: false,
+              calendar: false,
+              onViewportChange: (vp: GanttViewport) => viewports1.push(vp),
+            }),
+        ),
+        { attachTo: document.body },
+      )
+      await nextTick()
+      await nextTick()
+
+      const chart1 = wrapper1.find('.dou-gantt__chart').element as HTMLElement
+      const vp1 = scheduler1.value!.getViewport()
+      expect(truncatedWrites).toEqual([])
+      expect(chart1.scrollWidth).toBeGreaterThan(10_000)
+      expect(chart1.scrollLeft).toBeGreaterThan(5424)
+      expect(Math.abs(chart1.scrollLeft - vp1.scrollLeft)).toBeLessThanOrEqual(1)
+      for (const vp of viewports1) {
+        expect(Math.abs(vp.start - vp1.start)).toBeLessThan(24 * 60 * 60_000)
+      }
+      wrapper1.unmount()
+
+      // Case 2: 1800px follow=true minute scale (800px fallback canvas is 8100px, 1800px canvas > 14000px)
+      chartWidthPx = 1800
+      truncatedWrites.length = 0
+      const nowTs = new Date(2026, 4, 10, 21, 0, 0).getTime()
+      const viewports2: GanttViewport[] = []
+      const scheduler2 = ref<SchedulerExpose | null>(null)
+      const wrapper2 = mount(
+        defineComponent(
+          () => () =>
+            h(DouScheduler, {
+              ref: scheduler2,
+              modelValue: {
+                version: 1,
+                tasks: [
+                  {
+                    id: 'live1800',
+                    title: '实时宽屏任务',
+                    resource: 'a',
+                    start: nowTs - 30 * 60_000,
+                    end: nowTs - 5 * 60_000,
+                  },
+                ],
+                links: [],
+              },
+              resources: [{ id: 'a', title: 'Agent A' }],
+              readonly: true,
+              scale: 'minute',
+              follow: true,
+              now: nowTs,
+              calendar: false,
+              onViewportChange: (vp: GanttViewport) => viewports2.push(vp),
+            }),
+        ),
+        { attachTo: document.body },
+      )
+      await nextTick()
+      await nextTick()
+
+      const chart2 = wrapper2.find('.dou-gantt__chart').element as HTMLElement
+      const vp2 = scheduler2.value!.getViewport()
+      const expectedAnchor = 1800 - Math.min(80, Math.round(1800 * 0.12))
+      expect(truncatedWrites).toEqual([])
+      expect(chart2.scrollWidth).toBeGreaterThan(12_000)
+      expect(chart2.scrollLeft).toBeGreaterThan(6300)
+      expect(Math.abs(chart2.scrollLeft - vp2.scrollLeft)).toBeLessThanOrEqual(1)
+      expect(scheduler2.value!.xOf(nowTs)! - chart2.scrollLeft).toBeCloseTo(expectedAnchor, 0)
+      for (const vp of viewports2) {
+        expect(Math.abs(vp.start - vp2.start)).toBeLessThan(2 * 60_000)
+      }
+      wrapper2.unmount()
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = origRect
+      if (origClientWidth)
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+      if (origScrollWidth)
+        Object.defineProperty(HTMLElement.prototype, 'scrollWidth', origScrollWidth)
+      if (origScrollLeft) Object.defineProperty(HTMLElement.prototype, 'scrollLeft', origScrollLeft)
+      else delete (HTMLElement.prototype as { scrollLeft?: number }).scrollLeft
+    }
+  })
 })

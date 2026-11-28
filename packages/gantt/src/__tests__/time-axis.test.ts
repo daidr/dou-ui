@@ -1024,4 +1024,144 @@ describe('live monitoring time axis', () => {
     wrapper2.unmount()
     el2.remove()
   })
+
+  it('does not stall pendingScrollSync under fractional viewWidth exact-fit or truncate before DOM scrollWidth expands', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
+
+    // 1. Fractional viewWidth (1190.4) vs integer clientWidth/scrollWidth (1191) at fixed-range exact fit
+    let axis!: ReturnType<typeof useTimeAxis>
+    const viewWidth = ref(1190.4)
+    const rangeStart = '2026-03-01 00:00'
+    const rangeEnd = '2026-03-02 00:00'
+    let scrollLeftPx = 0
+    const el = document.createElement('div')
+    Object.defineProperties(el, {
+      clientWidth: { get: () => 1191 },
+      scrollWidth: { get: () => Math.max(axis?.totalWidth.value ?? 0, 1191) },
+      scrollLeft: {
+        get: () => scrollLeftPx,
+        set: (value: number) => {
+          const max = Math.max(0, el.scrollWidth - 1191)
+          scrollLeftPx = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el)
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          axis = useTimeAxis({
+            chart: shallowRef(el),
+            tableBody: shallowRef(null),
+            viewWidth,
+            scale: ref<GanttScale | undefined>('hour'),
+            follow: ref(false),
+            range: () => [rangeStart, rangeEnd],
+            today: () => false,
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => ({
+              start: parseTime(rangeStart)!.at,
+              end: parseTime(rangeEnd)!.at,
+              timed: true,
+            })),
+            fitWidth: () => viewWidth.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // Zoom in so timeline is scrollable and move scrollLeft > 0
+    axis.zoomTo(2400)
+    await nextTick()
+    axis.scrollToDate('2026-03-01 06:00')
+    await nextTick()
+    expect(axis.scrollLeft.value).toBeGreaterThan(0)
+
+    // Zoom to exact integer fit: totalWidth === 1191 === clientWidth === scrollWidth while viewWidth === 1190.4
+    axis.zoomTo(1191)
+    await nextTick()
+    expect(axis.totalWidth.value).toBe(1191)
+    expect(axis.scrollLeft.value).toBe(0)
+    expect(axis.getViewport().scrollLeft).toBe(0)
+
+    // Zoom back in and scroll via onChartScroll: must NOT be dropped by a stuck pendingScrollSync
+    axis.zoomTo(2400)
+    await nextTick()
+    scrollLeftPx = 320
+    axis.onChartScroll()
+    await nextTick()
+    expect(axis.scrollLeft.value).toBe(320)
+    wrapper.unmount()
+    el.remove()
+
+    // 2. Stale DOM scrollWidth smaller than target + domWidth must defer instead of truncating scrollLeft
+    let axis2!: ReturnType<typeof useTimeAxis>
+    const viewWidth2 = ref(1440)
+    let domScrollWidth = 6864
+    let left2 = 0
+    const content2 = ref({
+      start: parseTime('2026-03-02')!.at,
+      end: parseTime('2026-03-20')!.at,
+    })
+    const el2 = document.createElement('div')
+    Object.defineProperties(el2, {
+      clientWidth: { get: () => 1440 },
+      scrollWidth: { get: () => domScrollWidth },
+      scrollLeft: {
+        get: () => left2,
+        set: (value: number) => {
+          const max = Math.max(0, domScrollWidth - 1440)
+          left2 = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el2)
+    const wrapper2 = mount(
+      defineComponent({
+        setup() {
+          axis2 = useTimeAxis({
+            chart: shallowRef(el2),
+            tableBody: shallowRef(null),
+            viewWidth: viewWidth2,
+            scale: ref<GanttScale | undefined>('day'),
+            follow: ref(false),
+            range: () => undefined,
+            today: () => false,
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => content2.value),
+            fitWidth: () => viewWidth2.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // totalWidth is > 11000 while DOM scrollWidth is still 6864 (domMax = 5424 < target ~5760)
+    const expectedStart = axis2.getViewport().start
+    const expectedTarget = axis2.getViewport().scrollLeft
+    expect(expectedTarget).toBeGreaterThan(5424)
+    expect(el2.scrollLeft).toBe(0)
+    expect(axis2.scrollLeft.value).toBe(0)
+
+    // Once DOM canvas expands to totalWidth, next layout sync writes the exact untruncated scrollLeft
+    domScrollWidth = axis2.totalWidth.value + 80
+    viewWidth2.value = 1440.5
+    await nextTick()
+    const syncedVp = axis2.getViewport()
+    expect(syncedVp.start).toBe(expectedStart)
+    expect(el2.scrollLeft).toBe(syncedVp.scrollLeft)
+    expect(axis2.scrollLeft.value).toBe(syncedVp.scrollLeft)
+    expect(el2.scrollLeft).toBeGreaterThan(5424)
+    wrapper2.unmount()
+    el2.remove()
+  })
 })

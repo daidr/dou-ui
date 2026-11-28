@@ -1116,4 +1116,263 @@ describe('DouScheduler', () => {
     expect(clicked).toEqual(['r1', 'r2', 'r1'])
     wrapper.unmount()
   })
+
+  it('keeps bar nodes connected and viewportChange continuous when panning past origin boundary in follow mode', async () => {
+    // At minute scale (ppm = 15, viewWidth = 800, followAnchor = 48m, roomBefore = 213m20s),
+    // now = 20:26:41 puts freeStart target at 16:05:21 (origin = 16:00). Dragging right 250px (-16m40s)
+    // detaches v-model:follow and runs watch(follow) -> keep(viewStart), shifting origin left by 1h (15:00).
+    const nowTs = new Date(2026, 4, 10, 20, 26, 41).getTime()
+    const follow = ref(true)
+    const viewports: GanttViewport[] = []
+    const schedulerRef = ref<SchedulerExpose | null>(null)
+    const tasks = ref<GanttTask[]>([
+      {
+        id: 't1',
+        title: '实时任务 1',
+        resource: 'a',
+        start: nowTs - 40 * 60_000,
+        end: nowTs - 12 * 60_000,
+      },
+      {
+        id: 't2',
+        title: '实时任务 2',
+        resource: 'b',
+        start: nowTs - 32 * 60_000,
+        end: nowTs - 4 * 60_000,
+      },
+    ])
+    const wrapper = mount(
+      defineComponent(
+        () => () =>
+          h(DouScheduler, {
+            ref: schedulerRef,
+            modelValue: {
+              version: 1,
+              tasks: tasks.value,
+              links: [],
+            },
+            resources: [
+              { id: 'a', title: 'Agent A' },
+              { id: 'b', title: 'Agent B' },
+            ],
+            readonly: true,
+            scale: 'minute',
+            follow: follow.value,
+            'onUpdate:follow': (v: boolean) => (follow.value = v),
+            now: nowTs,
+            calendar: false,
+            onViewportChange: (vp: GanttViewport) => viewports.push(vp),
+          }),
+      ),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    const initialVp = schedulerRef.value!.getViewport()
+    const barEl = wrapper.find('.dou-gantt__bar[data-task="t1"]').element
+    const barRowEl = barEl.closest('.dou-gantt__bar-row')!
+    const bar2RowEl = wrapper
+      .find('.dou-gantt__bar[data-task="t2"]')
+      .element.closest('.dou-gantt__bar-row')!
+    expect(barRowEl.isConnected).toBe(true)
+    expect(bar2RowEl.isConnected).toBe(true)
+    viewports.length = 0
+
+    // Pan right by 250px directly from a visible bar: follow turns off -> origin shifts left by 1h
+    pointer('pointerdown', 200, 100, barEl)
+    pointer('pointermove', 450, 100)
+    await nextTick()
+    pointer('pointerup', 450, 100)
+    await nextTick()
+
+    const finalVp = schedulerRef.value!.getViewport()
+    expect(follow.value).toBe(false)
+    expect(finalVp.origin).toBe(initialVp.origin - 3600_000)
+    // Visible bar rows must remain mounted without being torn down during the intermediate render
+    expect(barRowEl.isConnected).toBe(true)
+    expect(bar2RowEl.isConnected).toBe(true)
+    expect(wrapper.find('.dou-gantt__bar[data-task="t1"]').element).toBe(barEl)
+
+    // Viewport updates must stay aligned with the dragged target without an hour-long backward jump
+    expect(viewports.length).toBeGreaterThan(0)
+    for (const vp of viewports) {
+      expect(Math.abs(vp.start - finalVp.start)).toBeLessThan(2 * 60_000)
+    }
+
+    // Loading earlier historical tasks via viewportChange also shifts origin left without unmounting visible bars
+    const originBeforeHistory = finalVp.origin
+    viewports.length = 0
+    tasks.value = [
+      ...tasks.value,
+      {
+        id: 't-old',
+        title: '历史任务',
+        resource: 'a',
+        start: nowTs - 180 * 60_000,
+        end: nowTs - 150 * 60_000,
+      },
+    ]
+    await nextTick()
+    const afterHistoryVp = schedulerRef.value!.getViewport()
+    expect(afterHistoryVp.origin).toBeLessThan(originBeforeHistory)
+    expect(barRowEl.isConnected).toBe(true)
+    for (const vp of viewports) {
+      expect(Math.abs(vp.start - finalVp.start)).toBeLessThan(2 * 60_000)
+    }
+    wrapper.unmount()
+  })
+
+  it('matches onMounted follow fit([now - 1h, now]) scale with repeated fit() when ResizeObserver has not fired yet', async () => {
+    const nowTs = new Date(2026, 4, 10, 21, 0, 0).getTime()
+    const origRect = HTMLElement.prototype.getBoundingClientRect
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return this.classList.contains('dou-gantt__chart')
+        ? new DOMRect(0, 0, 1191, 400)
+        : origRect.call(this)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('dou-gantt__chart')
+          ? 1191
+          : (origClientWidth?.get?.call(this) ?? 0)
+      },
+    })
+
+    try {
+      const follow = ref(true)
+      const schedulerRef = ref<SchedulerExpose | null>(null)
+      const wrapper = mount(
+        defineComponent({
+          setup() {
+            return () =>
+              h(DouScheduler, {
+                ref: schedulerRef,
+                modelValue: {
+                  version: 1,
+                  tasks: [
+                    {
+                      id: 'run29',
+                      title: '29分钟任务',
+                      resource: 'a',
+                      start: nowTs - 35 * 60_000,
+                      end: nowTs - 6 * 60_000,
+                    },
+                  ],
+                  links: [],
+                },
+                resources: [{ id: 'a', title: 'Agent A' }],
+                readonly: true,
+                follow: follow.value,
+                'onUpdate:follow': (v: boolean) => (follow.value = v),
+                now: nowTs,
+                calendar: false,
+              })
+          },
+          mounted() {
+            schedulerRef.value?.fit([nowTs - 3600_000, nowTs])
+          },
+        }),
+        { attachTo: document.body },
+      )
+      await nextTick()
+
+      const firstVp = schedulerRef.value!.getViewport()
+      const firstBarWidth = Number.parseFloat(
+        /width: ([\d.-]+)px/.exec(
+          wrapper.find('.dou-gantt__bar[data-task="run29"]').attributes('style') ?? '',
+        )![1]!,
+      )
+      const expectedAnchor = 1191 - Math.min(80, Math.round(1191 * 0.12))
+      expect(firstVp.dayWidth).toBeCloseTo((expectedAnchor / 60) * 1440, 2)
+      expect(firstBarWidth).toBeCloseTo((29 * expectedAnchor) / 60, 1)
+
+      // Calling fit([now - 1h, now]) again must keep the exact same zoom and bar width
+      schedulerRef.value!.fit([nowTs - 3600_000, nowTs])
+      await nextTick()
+
+      const secondVp = schedulerRef.value!.getViewport()
+      const secondBarWidth = Number.parseFloat(
+        /width: ([\d.-]+)px/.exec(
+          wrapper.find('.dou-gantt__bar[data-task="run29"]').attributes('style') ?? '',
+        )![1]!,
+      )
+      expect(secondVp.dayWidth).toBeCloseTo(firstVp.dayWidth, 6)
+      expect(secondBarWidth).toBeCloseTo(firstBarWidth, 2)
+      wrapper.unmount()
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = origRect
+      if (origClientWidth)
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    }
+  })
+
+  it('does not emit a false scrollLeft: 0 viewportChange when chart scrollWidth is unready during mount', async () => {
+    const nowTs = new Date(2026, 4, 10, 21, 0, 0).getTime()
+    const serverNow = ref(nowTs)
+    const viewports: GanttViewport[] = []
+    let ready = false
+    const currentScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains('dou-gantt__chart')) return ready ? 1e7 : 0
+        return currentScrollWidth?.get?.call(this) ?? 0
+      },
+    })
+
+    try {
+      const wrapper = mount(
+        defineComponent(
+          () => () =>
+            h(DouScheduler, {
+              modelValue: {
+                version: 1,
+                tasks: [
+                  {
+                    id: 'live1',
+                    title: '实时任务',
+                    resource: 'a',
+                    start: nowTs - 20 * 60_000,
+                    end: nowTs,
+                  },
+                ],
+                links: [],
+              },
+              resources: [{ id: 'a', title: 'Agent A' }],
+              readonly: true,
+              scale: 'minute',
+              follow: true,
+              now: serverNow.value,
+              calendar: false,
+              onViewportChange: (vp: GanttViewport) => viewports.push(vp),
+            }),
+        ),
+        { attachTo: document.body },
+      )
+      await nextTick()
+
+      // Even before scrollWidth becomes ready, viewportChange must never report scrollLeft: 0 / start === origin
+      for (const vp of viewports) {
+        expect(vp.scrollLeft).toBeGreaterThan(0)
+        expect(vp.start).toBeGreaterThan(vp.origin)
+      }
+
+      ready = true
+      serverNow.value = nowTs + 1000
+      await nextTick()
+
+      expect(viewports.length).toBeGreaterThan(0)
+      for (const vp of viewports) {
+        expect(vp.scrollLeft).toBeGreaterThan(0)
+        expect(vp.start).toBeGreaterThan(vp.origin)
+      }
+      wrapper.unmount()
+    } finally {
+      if (currentScrollWidth)
+        Object.defineProperty(HTMLElement.prototype, 'scrollWidth', currentScrollWidth)
+    }
+  })
 })

@@ -188,6 +188,9 @@ export interface TimeAxisOptions {
 
 const alignFloor = (at: number, unit: number) => Math.floor(at / unit) * unit
 const alignCeil = (at: number, unit: number) => Math.ceil(at / unit) * unit
+/** Horizontal offset of `now` from the left edge of the viewport while following, in px. */
+const followAnchorFor = (width: number) =>
+  Math.max(0, width - Math.min(80, Math.round(width * 0.12)))
 
 /**
  * The time axis the gantt chart and the scheduler share: zoom, the extent
@@ -232,13 +235,14 @@ export function useTimeAxis(o: TimeAxisOptions) {
   const nowMs = useNow({ interval: nowInterval })
   const now = computed(() => externalNow.value ?? wallClockNow(new Date(nowMs.value)))
 
-  /** Right-side breathing room kept past `now` while following, in px. */
-  const followMargin = computed(() => {
-    const width = o.viewWidth.value || 800
-    return Math.min(80, Math.round(width * 0.12))
-  })
+  /** Live viewport width, falling back to DOM measurements before `ResizeObserver` fires. */
+  const chartWidth = (el: HTMLElement | null = o.chart.value) =>
+    o.viewWidth.value || el?.clientWidth || el?.getBoundingClientRect().width || 0
+
   /** Horizontal offset of `now` from the left edge of the viewport while following, in px. */
-  const followAnchor = computed(() => Math.max(0, (o.viewWidth.value || 800) - followMargin.value))
+  const currentFollowAnchor = (el: HTMLElement | null = o.chart.value) =>
+    followAnchorFor(chartWidth(el) || o.fitWidth() || 800)
+  const followAnchor = computed(() => followAnchorFor(chartWidth() || 800))
 
   /** The content's time, or a sensible default window when nothing is scheduled. */
   const content = computed<TimeAxisContent>(() => {
@@ -256,7 +260,7 @@ export function useTimeAxis(o: TimeAxisOptions) {
   /** Whether there is a touch screen; read once mounted, so the server render matches. */
   const coarse = ref(false)
   const roomBefore = computed(() => {
-    const width = o.viewWidth.value || 800
+    const width = chartWidth() || 800
     if (!coarse.value) return ROOM_BEFORE_POINTER * width
     return Math.min(Math.max(ROOM_BEFORE * width, ROOM_BEFORE_MIN), ROOM_BEFORE_TIME * ppm.value)
   })
@@ -315,7 +319,7 @@ export function useTimeAxis(o: TimeAxisOptions) {
       }
       if (end > start) return { start, end }
     }
-    const width = o.viewWidth.value || 800
+    const width = chartWidth() || 800
     const unit = padUnit.value
     const after =
       unit === MINUTES_PER_DAY
@@ -356,7 +360,7 @@ export function useTimeAxis(o: TimeAxisOptions) {
   const viewStart = ref(0)
   const scrollbar = ref(0)
   const mounted = ref(false)
-  /** True between a zoom change and its post-flush scroll sync. */
+  /** True between a zoom or extent change (or an unscrollable write) and its scroll sync. */
   const pendingScrollSync = ref(false)
   /** Last horizontal scroll position written programmatically, to ignore its async scroll event. */
   let expectedLeft: number | null = null
@@ -365,11 +369,34 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   const link = createScrollLink('y')
 
+  const projectedScrollLeft = (width: number) =>
+    Math.min(
+      Math.max(0, Math.round((viewStart.value - origin.value) * ppm.value)),
+      Math.max(0, totalWidth.value - width),
+    )
+
+  const effectiveScrollLeft = (width: number) => {
+    const el = o.chart.value
+    if (!mounted.value && !pendingScrollSync.value) return scrollLeft.value
+    if (
+      pendingScrollSync.value ||
+      !el ||
+      el.scrollWidth <= 0 ||
+      (totalWidth.value > width && el.scrollWidth <= Math.max(width, el.clientWidth))
+    )
+      return projectedScrollLeft(width)
+    return scrollLeft.value
+  }
+
   function writeScrollLeft(el: HTMLElement, target: number) {
-    pendingScrollSync.value = false
-    const width = o.viewWidth.value || el.clientWidth
+    const width = chartWidth(el)
     const max = Math.max(0, totalWidth.value - width)
     const clamped = Math.min(Math.max(0, Math.round(target)), max)
+    if (clamped > 0 && el.scrollWidth <= Math.max(width, el.clientWidth)) {
+      pendingScrollSync.value = true
+      return
+    }
+    pendingScrollSync.value = false
     if (Math.abs(el.scrollLeft - clamped) >= 1) {
       expectedLeft = clamped
       el.scrollLeft = clamped
@@ -381,8 +408,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   function alignFollow() {
     if (!follow.value) return
-    viewStart.value = now.value - followAnchor.value / ppm.value
     const el = o.chart.value
+    viewStart.value = now.value - currentFollowAnchor(el) / ppm.value
     if (!el) return
     writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
   }
@@ -390,20 +417,22 @@ export function useTimeAxis(o: TimeAxisOptions) {
   function onChartScroll() {
     const el = o.chart.value!
     const body = o.tableBody.value
-    pendingScrollSync.value = false
     // iOS reports positions past either end while the content bounces back
     const { top, left } = scrollPositionOf(el)
+    scrollTop.value = top
+    if (body) link.follow(el, body)
+    if (pendingScrollSync.value) return
+    const prevOrigin = origin.value
+    const nextViewStart = prevOrigin + left / ppm.value
     const baseline = expectedLeft ?? scrollLeft.value
     const horizontalDelta = Math.abs(left - baseline)
+    scrollLeft.value = left
+    viewStart.value = nextViewStart
     if (expectedLeft != null && horizontalDelta <= 2) expectedLeft = null
     else if (horizontalDelta > 2) {
       expectedLeft = null
       if (follow.value) follow.value = false
     }
-    scrollTop.value = top
-    scrollLeft.value = left
-    viewStart.value = origin.value + left / ppm.value
-    if (body) link.follow(el, body)
     grow()
   }
 
@@ -426,8 +455,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
   function grow() {
     const el = o.chart.value
     if (!el || o.range()) return
-    const width = o.viewWidth.value
-    const left = scrollPositionOf(el).left
+    const width = chartWidth(el)
+    const left = pendingScrollSync.value ? projectedScrollLeft(width) : scrollPositionOf(el).left
     if (left + width > totalWidth.value - ROOM_AFTER * width)
       keep(viewStart.value, viewStart.value + ((ROOM_AFTER + 1) * width) / ppm.value)
     if (touch.active.value) touch.whenSettled(growBefore)
@@ -440,7 +469,9 @@ export function useTimeAxis(o: TimeAxisOptions) {
     const el = o.chart.value
     // an end bouncing back reports positions past it
     if (!el || o.range() || el.scrollLeft < 0) return
-    if (scrollPositionOf(el).left < roomBefore.value - o.viewWidth.value) keep(viewStart.value)
+    const width = chartWidth(el)
+    const left = pendingScrollSync.value ? projectedScrollLeft(width) : scrollPositionOf(el).left
+    if (left < roomBefore.value - width) keep(viewStart.value)
   }
 
   function onTableScroll() {
@@ -449,13 +480,29 @@ export function useTimeAxis(o: TimeAxisOptions) {
     if (el) link.follow(body, el)
   }
 
-  // keep the time at the left edge in place as the axis changes under it
+  // flag pending sync before render so timeWindow/viewport don't mix a new origin with stale scrollLeft
   watch(
     [origin, ppm, totalWidth],
     () => {
+      pendingScrollSync.value = true
+    },
+    { flush: 'sync' },
+  )
+
+  // keep the time at the left edge in place as the axis changes under it
+  watch(
+    [origin, ppm, totalWidth, pendingScrollSync],
+    ([, , , pending], [prevOrigin, prevPpm, prevTotalWidth]) => {
+      if (
+        !pending &&
+        origin.value === prevOrigin &&
+        ppm.value === prevPpm &&
+        totalWidth.value === prevTotalWidth
+      )
+        return
       const el = o.chart.value
       if (!el) return
-      if (follow.value) viewStart.value = now.value - followAnchor.value / ppm.value
+      if (follow.value) viewStart.value = now.value - currentFollowAnchor(el) / ppm.value
       writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
     },
     { flush: 'post' },
@@ -466,7 +513,7 @@ export function useTimeAxis(o: TimeAxisOptions) {
     follow,
     (on, was) => {
       if (was && !on && !jumping && !o.range()) {
-        const width = o.viewWidth.value || 800
+        const width = chartWidth() || 800
         keep(viewStart.value, Math.max(now.value, viewStart.value + width / ppm.value))
       }
     },
@@ -487,7 +534,14 @@ export function useTimeAxis(o: TimeAxisOptions) {
   watch(
     [now, () => o.viewWidth.value],
     () => {
-      if (follow.value && !touch.active.value) alignFollow()
+      if (follow.value && !touch.active.value) {
+        alignFollow()
+        return
+      }
+      if (pendingScrollSync.value) {
+        const el = o.chart.value
+        if (el) writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
+      }
     },
     { flush: 'post' },
   )
@@ -497,27 +551,29 @@ export function useTimeAxis(o: TimeAxisOptions) {
     if (el) scrollbar.value = el.offsetHeight - el.clientHeight
   }
 
-  function scrollToTime(at: number, offset = 48) {
+  function scrollToTime(at: number, offset = 48, defer = false) {
     if (follow.value) {
       jumping = true
       follow.value = false
       jumping = false
     }
+    const prevOrigin = origin.value
+    const prevTotalWidth = totalWidth.value
     // start the view on a whole header cell, so its label isn't cut at the edge
     const target = at - offset / ppm.value
     viewStart.value = unitStart(level.value.bottom, target, o.weekStart.value, headerStep.value)
-    if (!o.range()) keep(viewStart.value, viewStart.value + o.viewWidth.value / ppm.value)
+    if (!o.range()) keep(viewStart.value, viewStart.value + (chartWidth() || 800) / ppm.value)
+    if (defer || origin.value !== prevOrigin || totalWidth.value !== prevTotalWidth) {
+      pendingScrollSync.value = true
+      return
+    }
     const el = o.chart.value
     if (!el) return
     writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
   }
 
   function fit(span?: [GanttTime, GanttTime]) {
-    const width =
-      o.fitWidth() ||
-      o.chart.value?.clientWidth ||
-      o.chart.value?.getBoundingClientRect().width ||
-      0
+    const width = o.fitWidth() || chartWidth()
     if (!width) {
       pendingFitRange = span ?? null
       return
@@ -544,21 +600,23 @@ export function useTimeAxis(o: TimeAxisOptions) {
       const prevTotalWidth = totalWidth.value
       const followingLive =
         follow.value && Math.abs(rawEnd - now.value) <= Math.max(1, minutes * 0.15)
-      const targetWidth = followingLive
-        ? Math.max(120, followAnchor.value)
-        : Math.max(120, width - 32)
+      const anchor = followAnchorFor(width)
+      const targetWidth = followingLive ? Math.max(120, anchor) : Math.max(120, width - 32)
       dayWidth.value = Math.min(
         DAY_WIDTH_RANGE[1],
         Math.max(DAY_WIDTH_RANGE[0], (targetWidth / minutes) * MINUTES_PER_DAY),
       )
       if (followingLive) {
-        viewStart.value = now.value - followAnchor.value / ppm.value
+        viewStart.value = now.value - anchor / ppm.value
         const layoutChanged =
           dayWidth.value !== prevDayWidth ||
           origin.value !== prevOrigin ||
           totalWidth.value !== prevTotalWidth
         if (layoutChanged) pendingScrollSync.value = true
-        else alignFollow()
+        else {
+          const el = o.chart.value
+          if (el) writeScrollLeft(el, (viewStart.value - origin.value) * ppm.value)
+        }
       } else {
         if (follow.value) {
           jumping = true
@@ -582,6 +640,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
     }
     fitPending = false
     const prevDayWidth = dayWidth.value
+    const prevOrigin = origin.value
+    const prevTotalWidth = totalWidth.value
     const current = content.value
     const spanMinutes = current.end - current.start
     if (current.timed && spanMinutes > 0 && spanMinutes < MINUTES_PER_DAY) {
@@ -594,15 +654,27 @@ export function useTimeAxis(o: TimeAxisOptions) {
       const days = Math.max(1, spanMinutes / MINUTES_PER_DAY)
       dayWidth.value = Math.min(FIT_MAX, Math.max(DAY_WIDTH_RANGE[0], (width - 96) / days))
     }
-    if (dayWidth.value !== prevDayWidth) pendingScrollSync.value = true
-    scrollToTime(current.start)
+    const layoutChanged =
+      dayWidth.value !== prevDayWidth ||
+      origin.value !== prevOrigin ||
+      totalWidth.value !== prevTotalWidth
+    scrollToTime(current.start, 48, layoutChanged)
   }
 
   onMounted(() => {
+    const prevOrigin = origin.value
+    const prevTotalWidth = totalWidth.value
     coarse.value = window.matchMedia?.('(any-pointer: coarse)').matches ?? false
     measureScrollbar()
-    if (follow.value) alignFollow()
-    else scrollToTime(content.value.start)
+    const layoutChanged = origin.value !== prevOrigin || totalWidth.value !== prevTotalWidth
+    if (follow.value) {
+      if (layoutChanged) {
+        viewStart.value = now.value - currentFollowAnchor() / ppm.value
+        pendingScrollSync.value = true
+      } else alignFollow()
+    } else {
+      scrollToTime(content.value.start, 48, layoutChanged)
+    }
     mounted.value = true
   })
 
@@ -635,7 +707,11 @@ export function useTimeAxis(o: TimeAxisOptions) {
     const startX = event.clientX
     const pointerId = event.pointerId
     let anchorX = startX
-    let anchorTime = origin.value + scrollPositionOf(el).left / ppm.value
+    const initialWidth = chartWidth(el)
+    let anchorTime =
+      origin.value +
+      (pendingScrollSync.value ? projectedScrollLeft(initialWidth) : scrollPositionOf(el).left) /
+        ppm.value
     let active = false
     let captured = false
     let unlock: (() => void) | null = null
@@ -649,7 +725,12 @@ export function useTimeAxis(o: TimeAxisOptions) {
         active = true
         panned = true
         panning.value = true
-        pendingScrollSync.value = false
+        const currentWidth = chartWidth(el)
+        if (
+          el.scrollWidth > Math.max(currentWidth, el.clientWidth) &&
+          el.scrollWidth >= totalWidth.value
+        )
+          pendingScrollSync.value = false
         unlock = lockSelection('grabbing')
         try {
           el.setPointerCapture?.(pointerId)
@@ -661,13 +742,17 @@ export function useTimeAxis(o: TimeAxisOptions) {
       }
       e.preventDefault()
       const wanted = (anchorTime - origin.value) * ppm.value - (e.clientX - anchorX)
-      const width = o.viewWidth.value || el.clientWidth
+      const width = chartWidth(el)
       const max = Math.max(0, totalWidth.value - width)
       const clamped = Math.min(Math.max(0, Math.round(wanted)), max)
-      el.scrollLeft = clamped
-      const actual = scrollPositionOf(el).left
-      scrollLeft.value = actual
-      viewStart.value = origin.value + actual / ppm.value
+      if (pendingScrollSync.value) {
+        viewStart.value = origin.value + clamped / ppm.value
+      } else {
+        el.scrollLeft = clamped
+        const actual = scrollPositionOf(el).left
+        scrollLeft.value = actual
+        viewStart.value = origin.value + actual / ppm.value
+      }
       grow()
       if (clamped !== Math.round(wanted)) {
         anchorX = e.clientX
@@ -710,17 +795,18 @@ export function useTimeAxis(o: TimeAxisOptions) {
   // Zoom --------------------------------------------------------------------------
 
   /** Changes the day width, keeping the time under `anchor` (or `now` while following) in place. */
-  function zoomTo(width: number, anchor = o.viewWidth.value / 2) {
+  function zoomTo(width: number, anchor = (chartWidth() || 800) / 2) {
     const next = Math.min(DAY_WIDTH_RANGE[1], Math.max(DAY_WIDTH_RANGE[0], width))
+    if (next === dayWidth.value) return
     const at = follow.value ? now.value : viewStart.value + anchor / ppm.value
-    const pin = follow.value ? followAnchor.value : anchor
+    const pin = follow.value ? currentFollowAnchor() : anchor
     pendingScrollSync.value = true
     dayWidth.value = next
     viewStart.value = at - pin / ppm.value
     // what was scrolled past at the old zoom could be very wide at the new one
     if (reach.value && !o.range()) {
       reach.value = null
-      keep(viewStart.value, viewStart.value + o.viewWidth.value / ppm.value)
+      keep(viewStart.value, viewStart.value + (chartWidth() || 800) / ppm.value)
     }
     // a pinch moves the scroll position anyway, so re-lock to the new extent start
     if (heldStart.value != null) {
@@ -781,13 +867,14 @@ export function useTimeAxis(o: TimeAxisOptions) {
    * what is drawn past the end would widen the timeline, and scrolling on
    * would draw more, so a fixed `range` would scroll on for ever.
    */
-  const timeWindow = computed(() => ({
-    start: Math.max(extent.value.start, origin.value + (scrollLeft.value - OVERSCAN_X) / ppm.value),
-    end: Math.min(
-      extent.value.end,
-      origin.value + (scrollLeft.value + (o.viewWidth.value || 800) + OVERSCAN_X) / ppm.value,
-    ),
-  }))
+  const timeWindow = computed(() => {
+    const width = chartWidth() || 800
+    const leftPx = effectiveScrollLeft(width)
+    return {
+      start: Math.max(extent.value.start, origin.value + (leftPx - OVERSCAN_X) / ppm.value),
+      end: Math.min(extent.value.end, origin.value + (leftPx + width + OVERSCAN_X) / ppm.value),
+    }
+  })
 
   function cells(unit: TimeUnit, step = 1): HeaderCell[] {
     const { start, end } = timeWindow.value
@@ -835,7 +922,7 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   function scrollToToday() {
     if (follow.value) alignFollow()
-    else scrollToTime(now.value, o.viewWidth.value / 3)
+    else scrollToTime(now.value, (chartWidth() || 800) / 3)
   }
 
   /** Converts a public `GanttTime` (date string or Unix ms) to canvas x, in px. */
@@ -849,13 +936,8 @@ export function useTimeAxis(o: TimeAxisOptions) {
 
   const viewport = computed<GanttViewport>(() => {
     const el = o.chart.value
-    const width = o.viewWidth.value || el?.clientWidth || el?.getBoundingClientRect().width || 0
-    const projected = Math.min(
-      Math.max(0, (viewStart.value - origin.value) * ppm.value),
-      Math.max(0, totalWidth.value - width),
-    )
-    const useLogical = pendingScrollSync.value || !el || el.scrollWidth <= 0
-    const leftPx = useLogical ? projected : scrollLeft.value
+    const width = chartWidth(el)
+    const leftPx = effectiveScrollLeft(width)
     const startAt = origin.value + leftPx / ppm.value
     const endAt = startAt + width / ppm.value
     return {

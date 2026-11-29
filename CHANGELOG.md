@@ -7,6 +7,12 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.33 · 2026-11-29
+
+### 修复
+
+- **@dou-ui/gantt**：修复 `useTimeAxis` 在时间轴左边界扩展、`follow` 模式下挂载首次 `fit([start, end])` 以及容器尚未具备可滚动宽度时，可能导致的可见时间条卸载重建、首屏缩放比例偏差和虚假 `scrollLeft: 0` 视口事件问题。 ([#568](https://github.com/daidr/dou-ui/pull/568))
+
 ## 0.1.0-alpha.32 · 2026-11-28
 
 ### 新增

@@ -648,4 +648,520 @@ describe('live monitoring time axis', () => {
     wrapper.unmount()
     el.remove()
   })
+
+  it('keeps timeWindow and viewport continuous when origin shifts left during drag pan or growBefore', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
+    // At minute scale (dayWidth = 21_600 => ppm = 15, viewWidth = 800, followAnchor = 720px = 48m,
+    // roomBefore = 3200px = 213m20s): now = 20:21:21 puts freeStart target at 16:00:01 (origin = 16:00).
+    // A 1px scroll nudge keeps follow=true (delta <= 2) while shifting viewStart to 19:33:16;
+    // then dragging right out of follow runs watch(follow) -> keep(viewStart) and shifts origin left by 1h (900px).
+    const nowTs = new Date(2026, 4, 10, 20, 21, 21).getTime()
+    const viewports: GanttViewport[] = []
+    const renderedWindows: { start: number; end: number; origin: number }[] = []
+    let axis!: ReturnType<typeof useTimeAxis>
+    const { el } = iosScroller(() => axis?.totalWidth.value ?? 0, 800)
+    document.body.append(el)
+    const content = ref({
+      start: parseTime(nowTs - 35 * 60_000)!.at,
+      end: parseTime(nowTs - 5 * 60_000)!.at,
+      timed: true,
+    })
+    const follow = ref(true)
+    const scaleRef = ref<GanttScale | undefined>('minute')
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          axis = useTimeAxis({
+            chart: shallowRef(el),
+            tableBody: shallowRef(null),
+            viewWidth: ref(800),
+            scale: scaleRef,
+            follow,
+            range: () => undefined,
+            today: () => true,
+            now: () => nowTs,
+            onViewportChange: (vp) => viewports.push(vp),
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => content.value),
+            fitWidth: () => 800,
+          })
+          return () => {
+            // Read timeWindow during Vue's render phase (before flush:'post' scroll sync)
+            renderedWindows.push({
+              start: axis.timeWindow.value.start,
+              end: axis.timeWindow.value.end,
+              origin: axis.origin.value,
+            })
+            return null
+          }
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // 1px nudge keeps follow active while viewStart crosses just below the 15:00 alignment boundary
+    el.scrollLeft = axis.scrollLeft.value - 1
+    axis.onChartScroll()
+    await nextTick()
+    expect(follow.value).toBe(true)
+
+    const initialOrigin = axis.origin.value
+    const initialStart = axis.getViewport().start
+    const visibleBarMid = parseTime(nowTs - 20 * 60_000)!.at
+    viewports.length = 0
+    renderedWindows.length = 0
+
+    // Pan right by 250px: follow detaches -> keep(viewStart) shifts origin left by 1 hour (720px)
+    const dragDistance = 250
+    axis.startPan(
+      new PointerEvent('pointerdown', {
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 100,
+      }),
+    )
+    window.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 100 + dragDistance,
+      }),
+    )
+    await nextTick()
+    window.dispatchEvent(
+      new PointerEvent('pointerup', {
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 100 + dragDistance,
+      }),
+    )
+    await nextTick()
+
+    expect(follow.value).toBe(false)
+    expect(axis.origin.value).toBe(initialOrigin - 60)
+
+    const expectedStart = initialStart - (dragDistance / axis.ppm.value) * 60_000
+    const expectedStartMin = parseTime(expectedStart)!.at
+    // Intermediate render frame must never jump an hour into the past and drop visible bars
+    for (const win of renderedWindows) {
+      expect(win.start).toBeLessThan(visibleBarMid)
+      expect(win.end).toBeGreaterThan(visibleBarMid)
+      expect(win.start).toBeGreaterThan(expectedStartMin - 40)
+    }
+    // Emitted viewportChange events must never dip an hour into the past
+    expect(viewports.length).toBeGreaterThan(0)
+    for (const vp of viewports) {
+      expect(Math.abs(vp.start - expectedStart)).toBeLessThan(2 * 60_000)
+    }
+    expect(Math.abs(axis.getViewport().start - expectedStart)).toBeLessThan(2 * 60_000)
+
+    // Also verify growBefore() path: position just above 2 * viewWidth (1600px), then pan right 250px across it
+    el.scrollLeft = 1700
+    axis.onChartScroll()
+    await nextTick()
+
+    const originBeforeGrow = axis.origin.value
+    const startBeforeGrow = axis.getViewport().start
+    viewports.length = 0
+    renderedWindows.length = 0
+
+    axis.startPan(
+      new PointerEvent('pointerdown', {
+        button: 0,
+        pointerId: 2,
+        pointerType: 'mouse',
+        clientX: 100,
+      }),
+    )
+    window.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 2,
+        pointerType: 'mouse',
+        clientX: 350,
+      }),
+    )
+    await nextTick()
+    window.dispatchEvent(
+      new PointerEvent('pointerup', {
+        pointerId: 2,
+        pointerType: 'mouse',
+        clientX: 350,
+      }),
+    )
+    await nextTick()
+
+    expect(axis.origin.value).toBeLessThan(originBeforeGrow)
+    const expectedGrowStart = startBeforeGrow - (250 / axis.ppm.value) * 60_000
+    const expectedGrowStartMin = parseTime(expectedGrowStart)!.at
+    expect(viewports.length).toBeGreaterThan(0)
+    for (const vp of viewports) {
+      expect(Math.abs(vp.start - expectedGrowStart)).toBeLessThan(2 * 60_000)
+    }
+    for (const win of renderedWindows) {
+      expect(win.start).toBeGreaterThan(expectedGrowStartMin - 40)
+    }
+
+    wrapper.unmount()
+    el.remove()
+  })
+
+  it('uses measured chart width for followAnchor during onMounted fit([start, end]) before ResizeObserver fires', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
+    const nowTs = new Date(2026, 4, 10, 21, 0, 0).getTime()
+    const viewWidth = ref(0)
+    let axis!: ReturnType<typeof useTimeAxis>
+    const { el } = iosScroller(() => axis?.totalWidth.value ?? 0, 1191)
+    document.body.append(el)
+    const content = ref({
+      start: parseTime(nowTs - 50 * 60_000)!.at,
+      end: parseTime(nowTs - 10 * 60_000)!.at,
+      timed: true,
+    })
+    const follow = ref(true)
+    const scaleRef = ref<GanttScale | undefined>('minute')
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          axis = useTimeAxis({
+            chart: shallowRef(el),
+            tableBody: shallowRef(null),
+            viewWidth,
+            scale: scaleRef,
+            follow,
+            range: () => undefined,
+            today: () => true,
+            now: () => nowTs,
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => content.value),
+            fitWidth: () => viewWidth.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+
+    // Parent onMounted calls fit([now - 1h, now]) while ResizeObserver has not reported viewWidth yet (0)
+    axis.fit([nowTs - 3600_000, nowTs])
+    await nextTick()
+
+    // followAnchor for 1191px = 1191 - min(80, round(1191 * 0.12)) = 1111px
+    const expectedAnchor = 1191 - Math.min(80, Math.round(1191 * 0.12))
+    const expectedDayWidth = (expectedAnchor / 60) * 1440
+    const initialDayWidth = axis.dayWidth.value
+    expect(follow.value).toBe(true)
+    expect(initialDayWidth).toBeCloseTo(expectedDayWidth, 3)
+    expect(axis.todayX.value! - axis.scrollLeft.value).toBeCloseTo(expectedAnchor, 0)
+
+    // ResizeObserver later reports 1191px and user clicks "1h" calling fit([now - 1h, now]) again
+    viewWidth.value = 1191
+    axis.fitWhenSized()
+    await nextTick()
+    axis.fit([nowTs - 3600_000, nowTs])
+    await nextTick()
+
+    expect(axis.dayWidth.value).toBeCloseTo(initialDayWidth, 6)
+    expect(axis.todayX.value! - axis.scrollLeft.value).toBeCloseTo(expectedAnchor, 0)
+
+    wrapper.unmount()
+    el.remove()
+  })
+
+  it('keeps pendingScrollSync active when scrollWidth is not yet scrollable on mount', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
+    const nowTs = new Date(2026, 4, 10, 21, 0, 0).getTime()
+    const serverNow = ref(nowTs)
+    const viewWidth = ref(0)
+    const viewports: GanttViewport[] = []
+    let axis!: ReturnType<typeof useTimeAxis>
+    let clientW = 0
+    let scrollable = false
+    let left = 0
+    const el = document.createElement('div')
+    Object.defineProperties(el, {
+      clientWidth: { get: () => clientW },
+      scrollWidth: {
+        get: () => (scrollable ? Math.max(axis?.totalWidth.value ?? 0, clientW) : clientW),
+      },
+      scrollLeft: {
+        get: () => left,
+        set: (value: number) => {
+          const max = Math.max(0, el.scrollWidth - clientW)
+          left = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el)
+
+    const follow = ref(true)
+    const scaleRef = ref<GanttScale | undefined>('minute')
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          axis = useTimeAxis({
+            chart: shallowRef(el),
+            tableBody: shallowRef(null),
+            viewWidth,
+            scale: scaleRef,
+            follow,
+            range: () => undefined,
+            today: () => true,
+            now: () => serverNow.value,
+            onViewportChange: (vp) => viewports.push(vp),
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => ({
+              start: parseTime(nowTs - 30 * 60_000)!.at,
+              end: parseTime(nowTs)!.at,
+              timed: true,
+            })),
+            fitWidth: () => viewWidth.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // Container starts zero-width and unscrollable: no viewportChange yet
+    expect(viewports).toHaveLength(0)
+
+    // Container gains clientWidth before inner canvas expands scrollWidth: still no scrollLeft: 0 glitch
+    clientW = 1191
+    viewWidth.value = 1191
+    await nextTick()
+    expect(viewports.length).toBeGreaterThan(0)
+    for (const vp of viewports) {
+      expect(vp.scrollLeft).toBeGreaterThan(0)
+      expect(vp.start).toBeGreaterThan(vp.origin)
+    }
+
+    // Once scrollWidth becomes ready and next follow tick aligns, DOM scrollLeft catches up cleanly
+    scrollable = true
+    serverNow.value = nowTs + 1000
+    await nextTick()
+    expect(el.scrollLeft).toBeGreaterThan(0)
+    expect(axis.scrollLeft.value).toBeGreaterThan(0)
+    for (const vp of viewports) {
+      expect(vp.scrollLeft).toBeGreaterThan(0)
+      expect(vp.start).toBeGreaterThan(vp.origin)
+    }
+    wrapper.unmount()
+    el.remove()
+
+    // Also verify non-follow mode when container expands to 800px (same as fallback width)
+    const nonFollowViewports: GanttViewport[] = []
+    const nonFollowViewWidth = ref(0)
+    let nonFollowAxis!: ReturnType<typeof useTimeAxis>
+    let nonFollowW = 0
+    let nonFollowScrollable = false
+    let nonFollowLeft = 0
+    const el2 = document.createElement('div')
+    Object.defineProperties(el2, {
+      clientWidth: { get: () => nonFollowW },
+      scrollWidth: {
+        get: () =>
+          nonFollowScrollable ? Math.max(nonFollowAxis?.totalWidth.value ?? 0, nonFollowW) : 0,
+      },
+      scrollLeft: {
+        get: () => nonFollowLeft,
+        set: (value: number) => {
+          const max = Math.max(0, el2.scrollWidth - nonFollowW)
+          nonFollowLeft = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el2)
+    const wrapper2 = mount(
+      defineComponent({
+        setup() {
+          nonFollowAxis = useTimeAxis({
+            chart: shallowRef(el2),
+            tableBody: shallowRef(null),
+            viewWidth: nonFollowViewWidth,
+            scale: ref<GanttScale | undefined>('day'),
+            follow: ref(false),
+            range: () => undefined,
+            today: () => false,
+            onViewportChange: (vp) => nonFollowViewports.push(vp),
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar()),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => ({
+              start: parseTime('2026-03-02')!.at,
+              end: parseTime('2026-03-20')!.at,
+            })),
+            fitWidth: () => nonFollowViewWidth.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+    expect(nonFollowViewports).toHaveLength(0)
+
+    nonFollowW = 800
+    nonFollowScrollable = true
+    nonFollowViewWidth.value = 800
+    await nextTick()
+
+    expect(el2.scrollLeft).toBeGreaterThan(0)
+    expect(nonFollowAxis.scrollLeft.value).toBeGreaterThan(0)
+    expect(nonFollowViewports.length).toBeGreaterThan(0)
+    for (const vp of nonFollowViewports) {
+      expect(vp.scrollLeft).toBeGreaterThan(0)
+      expect(vp.start).toBeGreaterThan(vp.origin)
+    }
+    wrapper2.unmount()
+    el2.remove()
+  })
+
+  it('does not stall pendingScrollSync under fractional viewWidth exact-fit or truncate before DOM scrollWidth expands', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }))
+
+    // 1. Fractional viewWidth (1190.4) vs integer clientWidth/scrollWidth (1191) at fixed-range exact fit
+    let axis!: ReturnType<typeof useTimeAxis>
+    const viewWidth = ref(1190.4)
+    const rangeStart = '2026-03-01 00:00'
+    const rangeEnd = '2026-03-02 00:00'
+    let scrollLeftPx = 0
+    const el = document.createElement('div')
+    Object.defineProperties(el, {
+      clientWidth: { get: () => 1191 },
+      scrollWidth: { get: () => Math.max(axis?.totalWidth.value ?? 0, 1191) },
+      scrollLeft: {
+        get: () => scrollLeftPx,
+        set: (value: number) => {
+          const max = Math.max(0, el.scrollWidth - 1191)
+          scrollLeftPx = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el)
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          axis = useTimeAxis({
+            chart: shallowRef(el),
+            tableBody: shallowRef(null),
+            viewWidth,
+            scale: ref<GanttScale | undefined>('hour'),
+            follow: ref(false),
+            range: () => [rangeStart, rangeEnd],
+            today: () => false,
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => ({
+              start: parseTime(rangeStart)!.at,
+              end: parseTime(rangeEnd)!.at,
+              timed: true,
+            })),
+            fitWidth: () => viewWidth.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // Zoom in so timeline is scrollable and move scrollLeft > 0
+    axis.zoomTo(2400)
+    await nextTick()
+    axis.scrollToDate('2026-03-01 06:00')
+    await nextTick()
+    expect(axis.scrollLeft.value).toBeGreaterThan(0)
+
+    // Zoom to exact integer fit: totalWidth === 1191 === clientWidth === scrollWidth while viewWidth === 1190.4
+    axis.zoomTo(1191)
+    await nextTick()
+    expect(axis.totalWidth.value).toBe(1191)
+    expect(axis.scrollLeft.value).toBe(0)
+    expect(axis.getViewport().scrollLeft).toBe(0)
+
+    // Zoom back in and scroll via onChartScroll: must NOT be dropped by a stuck pendingScrollSync
+    axis.zoomTo(2400)
+    await nextTick()
+    scrollLeftPx = 320
+    axis.onChartScroll()
+    await nextTick()
+    expect(axis.scrollLeft.value).toBe(320)
+    wrapper.unmount()
+    el.remove()
+
+    // 2. Stale DOM scrollWidth smaller than target + domWidth must defer instead of truncating scrollLeft
+    let axis2!: ReturnType<typeof useTimeAxis>
+    const viewWidth2 = ref(1440)
+    let domScrollWidth = 6864
+    let left2 = 0
+    const content2 = ref({
+      start: parseTime('2026-03-02')!.at,
+      end: parseTime('2026-03-20')!.at,
+    })
+    const el2 = document.createElement('div')
+    Object.defineProperties(el2, {
+      clientWidth: { get: () => 1440 },
+      scrollWidth: { get: () => domScrollWidth },
+      scrollLeft: {
+        get: () => left2,
+        set: (value: number) => {
+          const max = Math.max(0, domScrollWidth - 1440)
+          left2 = Math.min(Math.max(value, 0), max)
+        },
+      },
+    })
+    document.body.append(el2)
+    const wrapper2 = mount(
+      defineComponent({
+        setup() {
+          axis2 = useTimeAxis({
+            chart: shallowRef(el2),
+            tableBody: shallowRef(null),
+            viewWidth: viewWidth2,
+            scale: ref<GanttScale | undefined>('day'),
+            follow: ref(false),
+            range: () => undefined,
+            today: () => false,
+            weekStart: computed(() => 1),
+            calendar: computed(() => resolveCalendar(false)),
+            messages: computed(() => ganttLocales['zh-CN']!),
+            content: computed(() => content2.value),
+            fitWidth: () => viewWidth2.value,
+          })
+          return () => null
+        },
+      }),
+      { attachTo: document.body },
+    )
+    await nextTick()
+
+    // totalWidth is > 11000 while DOM scrollWidth is still 6864 (domMax = 5424 < target ~5760)
+    const expectedStart = axis2.getViewport().start
+    const expectedTarget = axis2.getViewport().scrollLeft
+    expect(expectedTarget).toBeGreaterThan(5424)
+    expect(el2.scrollLeft).toBe(0)
+    expect(axis2.scrollLeft.value).toBe(0)
+
+    // Once DOM canvas expands to totalWidth, next layout sync writes the exact untruncated scrollLeft
+    domScrollWidth = axis2.totalWidth.value + 80
+    viewWidth2.value = 1440.5
+    await nextTick()
+    const syncedVp = axis2.getViewport()
+    expect(syncedVp.start).toBe(expectedStart)
+    expect(el2.scrollLeft).toBe(syncedVp.scrollLeft)
+    expect(axis2.scrollLeft.value).toBe(syncedVp.scrollLeft)
+    expect(el2.scrollLeft).toBeGreaterThan(5424)
+    wrapper2.unmount()
+    el2.remove()
+  })
 })

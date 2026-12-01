@@ -20,7 +20,9 @@ export interface AutocompleteProps {
   options?: AutocompleteSource
   /**
    * Fetch suggestions for the text instead. Called after typing pauses
-   * for `debounce` ms; answers to older text are dropped.
+   * for `debounce` ms; answers to older text are dropped. Replacing this
+   * function clears the cached suggestions, and reloads immediately while
+   * the list is open.
    */
   fetch?: (query: string) => AutocompleteSource | Promise<AutocompleteSource>
   /** How suggestions from `options` match the text. `false` shows them all. */
@@ -78,4 +80,15 @@ export interface AutocompleteSlots {
 export interface AutocompleteExpose {
   focus: () => void
   blur: () => void
+  /**
+   * Clear the cached `fetch` suggestions and drop any pending request, so
+   * the next time the list opens it fetches again for the current text.
+   */
+  invalidate: () => void
+  /**
+   * Clear the `fetch` cache and immediately fetch suggestions again for the
+   * current text. Does nothing when `fetch` is unset, or while disabled or
+   * read-only.
+   */
+  refresh: () => Promise<void>
 }

@@ -137,7 +137,12 @@ watch(
   () => props.items.length,
   (length) => {
     reachedEnd = false
-    if (!length) touch.clearShift(elRef.value)
+    if (!length) {
+      touch.clearShift(elRef.value)
+      anchor = undefined
+    } else if (!anchor && elRef.value) {
+      remember(elRef.value)
+    }
   },
 )
 
@@ -185,8 +190,12 @@ watch(
   () => props.items,
   (items) => {
     const el = elRef.value
+    if (!el) return
     const target = targetOf(items)
-    if (!el || target === undefined) return
+    if (target === undefined) {
+      remember(el)
+      return
+    }
     touch.shiftScroll(el, target - logicalTopOf(el))
     syncScroll(el)
   },
@@ -198,6 +207,7 @@ onMounted(() => {
   const el = elRef.value
   if (!el) return
   viewportSize.value = el.clientHeight
+  remember(el)
   if (typeof ResizeObserver === 'undefined') return
   observer.value = new ResizeObserver(() => (viewportSize.value = el.clientHeight))
   observer.value.observe(el)

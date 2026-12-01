@@ -211,8 +211,8 @@ function onItemsPrepended(shift: number) {
 
 - `shiftScroll(el, delta, content?)` 把 `el` 的纵向滚动位置补偿 `delta` 像素。在支持原生 `scrollend` 的 iOS 设备上，已确认的触摸滑动或惯性滑行期间（非边缘回弹、物理 `scrollTop > 0.5`），正向增高会直接同步写入 `content`（默认 `el.firstElementChild`）的负 `margin-top`，保持视觉位置不动且不打断原生惯性；负向变矮、不支持原生 `scrollend` 的 WebKit 宿主与普通浏览器的补偿则直接同步生效（WebKit 下安全释放合成器滚动权后相对滚动，非 WebKit 直接 `scrollBy(..., { behavior: 'instant' })`）。
 - `pendingShift(el)` 是响应式的，返回当前暂存在负 `margin-top` 中的正向偏移量（px），供虚拟列表与聊天列表计算包含未吸收偏移在内的逻辑滚动位置。
-- `absorbShift(el)` 在同一个同步 JS 任务中原子还原 `margin-top` 并执行安全相对滚动补偿，释放暂存偏移；原生 `scrollend`、到达物理顶部（`scrollTop <= 0.5`）、触摸取消与无位移轻点抬起时会自动触发，显式跳转（如 `scrollTo`、`scrollToBottom`）前也可以手动调用。
-- `clearShift(el)` 放弃暂存偏移并还原 `margin-top`，不调整滚动位置（适合直接滚到底部或卸载时清理）。
+- `absorbShift(el)` 在同一个同步 JS 任务中原子还原 `margin-top` 并执行安全相对滚动补偿，释放暂存偏移；原生 `scrollend`、到达物理顶部（`scrollTop <= 0.5`）、触摸取消、无位移轻点抬起、页面切入后台以及惯性长时间静止兜底时会自动触发，显式跳转（如 `scrollTo`、`scrollToBottom`）前也可以手动调用。
+- `clearShift(el)` 放弃暂存偏移并还原 `margin-top`，不调整滚动位置（适合清空列表或组件卸载时清理）。
 - `active` 是只读的 ref，为 `true` 时表示有手指按在屏幕上，或者它带起的滚动还没有停；用鼠标、触控板滚动时始终是 `false`。触摸滚动停下的标准是手指离开后 150ms 内没有新的滚动事件。
 - `whenSettled(callback)` 在没有触摸滚动时立即执行 `callback`，否则等滚动停下后再执行，适合不能在滚动中途做的事，例如向前延伸时间轴。同一个函数在等待期间多次传入只执行一次；要把几次调整合并成一次，就传同一个函数，并在函数里读取最新的值。每次传新的箭头函数，每个都会执行。
 

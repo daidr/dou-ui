@@ -10,6 +10,15 @@ function sized(el: HTMLElement, scrollHeight: number, clientHeight = 100) {
   Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
 }
 
+interface VirtualMsg {
+  id: number
+  text: string
+}
+
+function makeVirtualMsgs(from: number, count: number): VirtualMsg[] {
+  return Array.from({ length: count }, (_, i) => ({ id: from + i, text: `消息 ${from + i}` }))
+}
+
 function touchEvent(
   type: string,
   points: { clientX?: number; clientY: number; identifier?: number }[] = [],
@@ -1262,6 +1271,188 @@ describe('DouChatList', () => {
     vi.advanceTimersByTime(200)
     expect(writeCount).toBe(1)
     expect(top).toBe(1050)
+
+    wrapper.unmount()
+  })
+
+  it('anchors prepended items when virtual DouChatList starts at scrollTop 0 without prior scroll', async () => {
+    const items = ref(makeVirtualMsgs(10, 30))
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h(
+              DouChatList<VirtualMsg>,
+              {
+                items: items.value,
+                itemKey: 'id',
+                estimateSize: 50,
+                autoScroll: false,
+                onTopReached: () => {
+                  items.value = [...makeVirtualMsgs(0, 10), ...items.value]
+                },
+              },
+              {
+                item: ({ item }: { item: VirtualMsg }) => h('p', item.text),
+              },
+            )
+        },
+      }),
+      { attachTo: document.body },
+    )
+    const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    let top = 0
+    Object.defineProperty(el, 'scrollHeight', {
+      configurable: true,
+      get: () => items.value.length * 50,
+    })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 300 })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.max(0, value)
+      },
+    })
+    el.scrollBy = ((options: ScrollToOptions) => {
+      top = Math.max(0, top + (options.top ?? 0))
+    }) as typeof el.scrollBy
+
+    // No scroll event has ever fired at scrollTop === 0; wheeling up triggers topReached directly
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }))
+    await nextTick()
+    await nextTick()
+
+    // Original first item (id 10) stays anchored at +500px instead of jumping to newly prepended id 0
+    expect(items.value).toHaveLength(40)
+    expect(top).toBe(500)
+    wrapper.unmount()
+  })
+
+  it('keeps virtual DouChatList anchored at bottom when appending before an async scroll event', async () => {
+    const ro = createFakeResizeObserver()
+    const items = ref(makeVirtualMsgs(0, 30))
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h(
+              DouChatList<VirtualMsg>,
+              {
+                items: items.value,
+                itemKey: 'id',
+                estimateSize: 50,
+              },
+              {
+                item: ({ item }: { item: VirtualMsg }) => h('p', item.text),
+              },
+            )
+        },
+      }),
+      { attachTo: document.body },
+    )
+    const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    let top = 0
+    const clientHeight = 300
+    Object.defineProperty(el, 'scrollHeight', {
+      configurable: true,
+      get: () => items.value.length * 50,
+    })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.min(Math.max(0, items.value.length * 50 - clientHeight), Math.max(0, value))
+      },
+    })
+    el.scrollBy = ((options: ScrollToOptions) => {
+      el.scrollTop = top + (options.top ?? 0)
+    }) as typeof el.scrollBy
+
+    // Initial layout resize triggers follow() without firing an async scroll event
+    ro.fire()
+    expect(top).toBe(1200)
+
+    // Appending a message before any scroll event arrives must NOT snap back to 0
+    items.value = [...items.value, { id: 30, text: '最新消息' }]
+    await nextTick()
+    await nextTick()
+    expect(top).toBe(1200)
+    ro.fire()
+    expect(top).toBe(1250)
+    wrapper.unmount()
+  })
+
+  it('releases WebKit compositor scroll ownership via absorbShift when follow() runs with pendingShift', () => {
+    mockIOSScrollEnd()
+    const ro = createFakeResizeObserver()
+    let touch!: ReturnType<typeof useTouchScroll>
+    const Host = defineComponent({
+      setup() {
+        touch = useTouchScroll()
+        return () => h(DouChatList, { threshold: 24 }, { default: () => h('p', '消息') })
+      },
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
+
+    let logicalScrollHeight = 1400
+    const clientHeight = 400
+    let top = 980
+    let compositorActive = false
+    const overflowDuringScrollBy: Array<{ value: string; priority: string }> = []
+    const scrollHeightOf = () => {
+      const mt = Number.parseFloat(content.style.marginTop || '0') || 0
+      return Math.max(clientHeight, logicalScrollHeight + Math.min(0, mt))
+    }
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: scrollHeightOf })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        if (compositorActive) return
+        top = Math.min(Math.max(0, scrollHeightOf() - clientHeight), Math.max(0, value))
+      },
+    })
+    el.scrollBy = ((options: ScrollToOptions) => {
+      const value = el.style.getPropertyValue('overflow-y')
+      const priority = el.style.getPropertyPriority('overflow-y')
+      overflowDuringScrollBy.push({ value, priority })
+      if (value === 'hidden' && priority === 'important') compositorActive = false
+      if (!compositorActive) {
+        top = Math.min(
+          Math.max(0, scrollHeightOf() - clientHeight),
+          Math.max(0, top + (options.top ?? 0)),
+        )
+      }
+    }) as typeof el.scrollBy
+    el.dispatchEvent(new Event('scroll'))
+
+    // Simulate downward momentum flick near bottom while following === true (980 -> 990)
+    el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
+    el.dispatchEvent(touchEvent('touchmove', [{ clientY: 450 }]))
+    top = 990
+    el.dispatchEvent(new Event('scroll'))
+    el.dispatchEvent(touchEvent('touchend', []))
+    compositorActive = true
+
+    // Upper item grows during momentum -> deferred into negative margin-top
+    logicalScrollHeight += 180
+    touch.shiftScroll(el, 180, content)
+    expect(touch.pendingShift(el)).toBe(180)
+    expect(content.style.marginTop).toBe('-180px')
+
+    // Streaming growth triggers follow(): absorbShift releases WebKit compositor before snapping to bottom
+    logicalScrollHeight += 60
+    ro.fire()
+    expect(overflowDuringScrollBy.at(-1)).toEqual({ value: 'hidden', priority: 'important' })
+    expect(compositorActive).toBe(false)
+    expect(touch.pendingShift(el)).toBe(0)
+    expect(content.style.marginTop).toBe('')
+    expect(top).toBe(1240)
 
     wrapper.unmount()
   })

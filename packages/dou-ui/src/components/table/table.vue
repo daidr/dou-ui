@@ -848,6 +848,7 @@ async function scrollToRow(key: TableRowKey) {
   await nextTick()
   const el = wrapper.value
   if (!el) return
+  touch.absorbShift(el)
   if (props.virtual) {
     const index = rows.value.findIndex((item) => item.key === key)
     if (index < 0) return
@@ -856,6 +857,7 @@ async function scrollToRow(key: TableRowKey) {
     // Measured rows land where estimated; align on the rendered row.
     if (fixedRows.value) return
     await nextTick()
+    touch.absorbShift(el)
   }
   const row = [...el.querySelectorAll<HTMLElement>('tr[data-row-key]')].find(
     (tr) => tr.dataset.rowKey === String(key),
@@ -863,11 +865,19 @@ async function scrollToRow(key: TableRowKey) {
   if (!row) return
   const head = tableEl.value?.querySelector('thead')?.getBoundingClientRect().height ?? 0
   el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - head
+  measureScroll()
 }
 
 defineExpose<TableExpose>({
   scrollToRow: (key) => void scrollToRow(key),
-  scrollTo: (top) => wrapper.value?.scrollTo({ top }),
+  scrollTo: (top) => {
+    const el = wrapper.value
+    if (!el) return
+    touch.absorbShift(el)
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top })
+    else el.scrollTop = top
+    measureScroll()
+  },
   toggleRowSelection: (key, value) => {
     const on = value ?? !selectedSet.value.has(key)
     selected.value = on

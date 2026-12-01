@@ -439,8 +439,12 @@ function scrollToBottom(behavior: ScrollBehavior = reducedMotion.value ? 'auto' 
   pendingFollow = false
   touch.absorbShift(el)
   following = true
-  el.scrollTo?.({ top: el.scrollHeight, behavior })
-  if (!el.scrollTo) el.scrollTop = el.scrollHeight
+  if (props.items && listRef.value?.scrollTo && behavior !== 'smooth') {
+    listRef.value.scrollTo(el.scrollHeight)
+  } else {
+    el.scrollTo?.({ top: el.scrollHeight, behavior })
+    if (!el.scrollTo) el.scrollTop = el.scrollHeight
+  }
   syncPosition(el)
 }
 
@@ -482,8 +486,12 @@ function follow() {
   }
   pendingFollow = false
   clearBottomBounce()
-  touch.clearShift(el)
-  el.scrollTop = el.scrollHeight
+  touch.absorbShift(el)
+  if (props.items && listRef.value?.scrollTo) {
+    listRef.value.scrollTo(el.scrollHeight)
+  } else {
+    el.scrollTop = el.scrollHeight
+  }
   syncPosition(el)
   lastObservedScrollHeight = el.scrollHeight
   lastObservedClientHeight = el.clientHeight
@@ -596,7 +604,12 @@ function scrollToMessage(
     following = false
     pendingFollow = false
     clearBottomBounce()
-    el.scrollTop = Math.max(0, to)
+    const targetTop = Math.max(0, to)
+    if (props.items && listRef.value?.scrollTo) {
+      listRef.value.scrollTo(targetTop)
+    } else {
+      el.scrollTop = targetTop
+    }
     syncPosition(el)
     return
   }

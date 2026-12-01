@@ -3,6 +3,8 @@ import type { Ref } from 'vue'
 
 /** How long scrolling has to stay still after the finger lifts to count as over, in ms. */
 const SETTLE = 150
+/** Safety fallback for recovering lingering momentum/pending shifts if native `scrollend` is lost. */
+const SCROLLEND_FALLBACK = 800
 const TOUCH_SLOP = 2
 
 let users = 0
@@ -43,6 +45,8 @@ interface ScrollerState {
   programmaticGeneration: number
   /** Touch generation whose momentum/compositor scroll has already been terminated. */
   settledGeneration: number
+  /** Per-scroller fallback timer recovering stale momentum/pending shifts if `scrollend` is lost. */
+  fallbackTimer: ReturnType<typeof setTimeout> | undefined
 }
 
 let scrollers = new WeakMap<HTMLElement, ScrollerState>()
@@ -117,14 +121,23 @@ function getOrCreateScroller(el: HTMLElement): ScrollerState {
       programmaticTop: undefined,
       programmaticGeneration: -1,
       settledGeneration: -1,
+      fallbackTimer: undefined,
     }
     scrollers.set(el, state)
   }
   return state
 }
 
+function cancelFallback(state: ScrollerState) {
+  if (state.fallbackTimer !== undefined) {
+    clearTimeout(state.fallbackTimer)
+    state.fallbackTimer = undefined
+  }
+}
+
 function pruneScroller(el: HTMLElement, state: ScrollerState) {
   if (!state.pending && !state.momentum && !state.scrolledDuringTouch) {
+    cancelFallback(state)
     state.touchStartTop = undefined
     activeScrollers.delete(el)
   }
@@ -268,6 +281,74 @@ function settleLater() {
   timer = setTimeout(settle, SETTLE)
 }
 
+function recoverStaleMomentum(el: HTMLElement) {
+  const state = scrollers.get(el)
+  if (!state) {
+    activeScrollers.delete(el)
+    return
+  }
+  state.fallbackTimer = undefined
+  if (touching && matchesTouch(el, touchTarget, touchAncestors)) return
+  if (!el.isConnected) {
+    clearShift(el)
+    return
+  }
+  if (!state.momentum && state.pending <= 0) {
+    pruneScroller(el, state)
+    return
+  }
+  state.scrolledDuringTouch = false
+  state.momentum = false
+  state.settledGeneration = touchGeneration
+  if (state.pending > 0) {
+    absorbShift(el)
+  } else {
+    pruneScroller(el, state)
+  }
+}
+
+function scheduleFallback(el: HTMLElement, state: ScrollerState) {
+  cancelFallback(state)
+  if (touching && matchesTouch(el, touchTarget, touchAncestors)) return
+  if (!state.momentum && state.pending <= 0) return
+  state.fallbackTimer = setTimeout(() => recoverStaleMomentum(el), SCROLLEND_FALLBACK)
+}
+
+function onVisibilityChange() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return
+  touching = false
+  touchTarget = null
+  lastTouchTarget = null
+  touchAncestors.clear()
+  lastTouchAncestors.clear()
+  touchId = undefined
+  touchStartX = undefined
+  touchStartY = undefined
+  touchMovedVertically = false
+  clearTimeout(timer)
+  for (const el of activeScrollers) {
+    const state = scrollers.get(el)
+    if (!state) {
+      activeScrollers.delete(el)
+      continue
+    }
+    cancelFallback(state)
+    if (!el.isConnected) {
+      clearShift(el)
+      continue
+    }
+    state.scrolledDuringTouch = false
+    state.momentum = false
+    state.settledGeneration = touchGeneration
+    if (state.pending > 0) {
+      absorbShift(el)
+    } else {
+      pruneScroller(el, state)
+    }
+  }
+  settle()
+}
+
 function onTouchStart(event: TouchEvent) {
   touching = true
   moving.value = true
@@ -288,6 +369,7 @@ function onTouchStart(event: TouchEvent) {
       const state = scrollers.get(el)
       if (!state) continue
       if (matchesTouch(el, touchTarget, touchAncestors)) {
+        cancelFallback(state)
         state.scrolledDuringTouch = false
         state.touchStartTop = el.scrollTop
         state.programmaticTop = undefined
@@ -322,6 +404,7 @@ function onTouchEnd(event: TouchEvent) {
   touching = false
   const target = touchTarget
   const ancestors = new Set(touchAncestors)
+  const movedVertically = touchMovedVertically
   touchTarget = null
   touchAncestors.clear()
   touchId = undefined
@@ -329,6 +412,7 @@ function onTouchEnd(event: TouchEvent) {
   touchStartY = undefined
   touchMovedVertically = false
 
+  let hadTouchScroll = false
   for (const el of activeScrollers) {
     const state = scrollers.get(el)
     if (!state) {
@@ -337,17 +421,24 @@ function onTouchEnd(event: TouchEvent) {
     }
     if (!matchesTouch(el, target, ancestors)) continue
     if (state.scrolledDuringTouch) {
+      hadTouchScroll = true
       state.momentum = true
       state.scrolledDuringTouch = false
+      scheduleFallback(el, state)
     } else {
       // Tap without scroll/displacement (e.g. tapping to arrest momentum): absorb immediately.
       state.momentum = false
+      if (!movedVertically) state.settledGeneration = touchGeneration
       if (state.pending > 0) {
         absorbShift(el)
       } else {
         pruneScroller(el, state)
       }
     }
+  }
+  if (!hadTouchScroll && !movedVertically) {
+    lastTouchTarget = null
+    lastTouchAncestors.clear()
   }
   settleLater()
 }
@@ -369,8 +460,10 @@ function onTouchCancel() {
       activeScrollers.delete(el)
       continue
     }
+    cancelFallback(state)
     state.scrolledDuringTouch = false
     state.momentum = false
+    state.settledGeneration = touchGeneration
     if (state.pending > 0) {
       absorbShift(el)
     } else {
@@ -415,8 +508,11 @@ function onScroll(event: Event) {
       }
       // Reaching physical top (<= 0.5px) absorbs deferred shifts immediately to
       // release the prepended history region above and prevent hitting a dead wall.
-      if (state && state.pending > 0 && el.scrollTop <= 0.5) {
+      const current = scrollers.get(el)
+      if (current && current.pending > 0 && el.scrollTop <= 0.5) {
         absorbShift(el)
+      } else if (current && (current.momentum || current.pending > 0)) {
+        scheduleFallback(el, current)
       }
     }
   }
@@ -428,7 +524,15 @@ function onScrollEnd(event: Event) {
   if (!(el instanceof HTMLElement)) return
   const state = scrollers.get(el)
   if (!state) return
-  if (touching && matchesTouch(el, touchTarget, touchAncestors)) return
+  if (touching && matchesTouch(el, touchTarget, touchAncestors)) {
+    if (!touchMovedVertically) {
+      state.momentum = false
+      state.scrolledDuringTouch = false
+      state.touchStartTop = el.scrollTop
+    }
+    return
+  }
+  cancelFallback(state)
   state.momentum = false
   state.settledGeneration = touchGeneration
   if (state.pending > 0) {
@@ -458,6 +562,7 @@ function absorbShift(el: HTMLElement | null | undefined) {
   }
   state.momentum = false
   if (!activeTouch) state.settledGeneration = touchGeneration
+  cancelFallback(state)
   const pending = state.pending
   if (pending <= 0) {
     restoreMargin(state)
@@ -491,6 +596,7 @@ function clearShift(el: HTMLElement | null | undefined) {
     return
   }
   const hadPending = state.pending > 0
+  cancelFallback(state)
   state.pending = 0
   state.momentum = false
   state.scrolledDuringTouch = false
@@ -521,6 +627,7 @@ function shiftScroll(el: HTMLElement, delta: number, content?: HTMLElement | nul
       state.pending = nextPending
       state.programmaticTop = undefined
       recordShift(el, delta)
+      scheduleFallback(el, state)
       pendingVersion.value++
       return
     }
@@ -562,6 +669,7 @@ function shiftScroll(el: HTMLElement, delta: number, content?: HTMLElement | nul
       scroller.programmaticTop = undefined
       activeScrollers.add(el)
       recordShift(el, delta)
+      scheduleFallback(el, scroller)
       pendingVersion.value++
       return
     }
@@ -596,6 +704,7 @@ function install() {
   document.addEventListener('touchcancel', onTouchCancel, listen)
   document.addEventListener('scroll', onScroll, listen)
   document.addEventListener('scrollend', onScrollEnd, listen)
+  document.addEventListener('visibilitychange', onVisibilityChange)
 }
 
 function uninstall() {
@@ -605,6 +714,7 @@ function uninstall() {
   document.removeEventListener('touchcancel', onTouchCancel, listen)
   document.removeEventListener('scroll', onScroll, listen)
   document.removeEventListener('scrollend', onScrollEnd, listen)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   clearTimeout(timer)
   touching = false
   moving.value = false
@@ -621,6 +731,7 @@ function uninstall() {
   for (const el of activeScrollers) {
     const state = scrollers.get(el)
     if (!state) continue
+    cancelFallback(state)
     if (state.pending > 0) hadPending = true
     restoreMargin(state)
   }

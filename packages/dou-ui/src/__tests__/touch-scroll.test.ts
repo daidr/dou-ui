@@ -633,6 +633,153 @@ describe('shiftScroll', () => {
 
     wrapper.unmount()
   })
+
+  it('does not misclassify click/layout scroll after a zero-displacement tap as momentum', () => {
+    vi.useFakeTimers()
+    mockHost('ios-scrollend')
+    let touchScroll!: ReturnType<typeof useTouchScroll>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          touchScroll = useTouchScroll()
+          return () => h('div')
+        },
+      }),
+      { attachTo: document.body },
+    )
+    const scroller = createScroller(20_000, 600, 500)
+    const button = document.createElement('button')
+    scroller.content.append(button)
+
+    // 1. Untracked scroller: tap button without vertical move/scroll, then @click causes scroll within 150ms
+    touch('touchstart', button, [{ clientX: 100, clientY: 200 }])
+    touch('touchend', button, [])
+    vi.advanceTimersByTime(20)
+    scroller.scroll(460)
+
+    touchScroll.shiftScroll(scroller.el, 300)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(760)
+
+    // 2. Previously tracked scroller (pending === 0): tap without displacement, then layout scroll within 150ms
+    touch('touchstart', scroller.el, [{ clientX: 100, clientY: 300 }])
+    touch('touchmove', scroller.el, [{ clientX: 100, clientY: 340 }])
+    scroller.scroll(720)
+    touch('touchend', scroller.el, [])
+    scroller.el.dispatchEvent(new Event('scrollend'))
+
+    touch('touchstart', button, [{ clientX: 100, clientY: 200 }])
+    touch('touchend', button, [])
+    vi.advanceTimersByTime(30)
+    scroller.scroll(680)
+
+    touchScroll.shiftScroll(scroller.el, 240)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(920)
+
+    // 3. Active scroller in momentum with pending === 0: tap to arrest, then @click scrolls within 150ms
+    touch('touchstart', scroller.el, [{ clientX: 100, clientY: 300 }])
+    touch('touchmove', scroller.el, [{ clientX: 100, clientY: 340 }])
+    scroller.scroll(880)
+    touch('touchend', scroller.el, [])
+
+    touch('touchstart', button, [{ clientX: 100, clientY: 200 }])
+    touch('touchend', button, [])
+    vi.advanceTimersByTime(30)
+    scroller.scroll(840)
+
+    touchScroll.shiftScroll(scroller.el, 160)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(1000)
+
+    wrapper.unmount()
+  })
+
+  it('recovers lingering momentum and pending shifts if scrollend is lost, hidden, or fires on touch-down brake', () => {
+    vi.useFakeTimers()
+    mockHost('ios-scrollend')
+    let touchScroll!: ReturnType<typeof useTouchScroll>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          touchScroll = useTouchScroll()
+          return () => h('div')
+        },
+      }),
+      { attachTo: document.body },
+    )
+    const scroller = createScroller(20_000, 600, 500)
+
+    // 1. Touch-down brake: momentum arrested by tap while brake frame fires scroll + scrollend during touching
+    touch('touchstart', scroller.el, [{ clientY: 500 }])
+    touch('touchmove', scroller.el, [{ clientY: 550 }])
+    scroller.scroll(460)
+    touch('touchend', scroller.el, [])
+    touchScroll.shiftScroll(scroller.el, 500)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(500)
+
+    touch('touchstart', scroller.el, [{ clientY: 300 }])
+    scroller.scroll(455) // brake frame
+    scroller.el.dispatchEvent(new Event('scrollend')) // WebKit ends momentum during tap-to-stop
+    touch('touchend', scroller.el, [])
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(955)
+    // Subsequent idle shift must apply synchronously (momentum did not stay stuck true)
+    touchScroll.shiftScroll(scroller.el, 100)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.top).toBe(1055)
+
+    // 2. Lost scrollend: stays deferred across slow momentum frames, then recovers after prolonged silence
+    touch('touchstart', scroller.el, [{ clientY: 500 }])
+    touch('touchmove', scroller.el, [{ clientY: 560 }])
+    scroller.scroll(1000)
+    touch('touchend', scroller.el, [])
+    touchScroll.shiftScroll(scroller.el, 400)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(400)
+
+    // Slow momentum frames reset the fallback window and are not interrupted
+    const unrelated = createScroller(20_000, 600, 500)
+    vi.advanceTimersByTime(400)
+    scroller.scroll(980)
+    vi.advanceTimersByTime(400)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(400)
+
+    // Scrolling an unrelated scroller must not starve recovery of `scroller`
+    unrelated.scroll(480)
+    vi.advanceTimersByTime(450)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(1380)
+    touchScroll.shiftScroll(scroller.el, 120)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.top).toBe(1500)
+
+    // 3. Page backgrounding (visibilitychange -> hidden) absorbs immediately
+    touch('touchstart', scroller.el, [{ clientY: 500 }])
+    touch('touchmove', scroller.el, [{ clientY: 560 }])
+    scroller.scroll(1440)
+    touch('touchend', scroller.el, [])
+    touchScroll.shiftScroll(scroller.el, 350)
+    expect(touchScroll.pendingShift(scroller.el)).toBe(350)
+
+    const vis = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+    } finally {
+      if (vis) Object.defineProperty(document, 'visibilityState', vis)
+      else delete (document as { visibilityState?: string }).visibilityState
+    }
+    expect(touchScroll.pendingShift(scroller.el)).toBe(0)
+    expect(scroller.content.style.marginTop).toBe('')
+    expect(scroller.top).toBe(1790)
+
+    wrapper.unmount()
+  })
 })
 
 describe('loading earlier items at the top', () => {

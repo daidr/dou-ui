@@ -62,10 +62,17 @@ const labelOf = (option: AutocompleteOption) => option.label ?? option.value
 const fetched = ref<AutocompleteOption[]>([])
 // the text `fetched` answers; another text needs them fetched again
 let fetchedFor: string | undefined
+// the text currently being fetched, so focusing mid-request does not start a duplicate
+let fetchingFor: string | undefined
+// whether the current `fetch` source has produced a result, so `#empty` does not show before fetching or after invalidation
+const settled = ref(false)
 const loading = ref(false)
 let request = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  request++
+})
 
 const enough = computed(() => model.value.length >= props.minLength)
 
@@ -82,35 +89,69 @@ const suggestions = computed<AutocompleteOption[]>(() => {
   return options.filter((option) => labelOf(option).toLowerCase().includes(query))
 })
 
-function load(immediate = false) {
-  if (!props.fetch) return
+function resetFetchState() {
   clearTimeout(timer)
+  timer = undefined
+  request++
+  fetchedFor = undefined
+  fetchingFor = undefined
+  fetched.value = []
+  settled.value = false
+  loading.value = false
+}
+
+function runFetch(): Promise<void> {
+  if (!props.fetch || locked.value) return Promise.resolve()
+  clearTimeout(timer)
+  timer = undefined
   if (!enough.value) {
     request++
     fetched.value = []
     fetchedFor = model.value
+    fetchingFor = undefined
+    settled.value = false
     loading.value = false
-    return
+    return Promise.resolve()
   }
   const query = model.value
-  const run = async () => {
-    const current = ++request
-    loading.value = true
+  const fn = props.fetch
+  const current = ++request
+  fetchingFor = query
+  loading.value = true
+  return (async () => {
     try {
-      const result = await props.fetch!(query)
+      const result = await fn(query)
       if (current === request) {
         fetched.value = normalize(result)
         fetchedFor = query
+        settled.value = true
       }
     } catch {
       // not marked as fetched: focusing the field again tries once more
-      if (current === request) fetched.value = []
+      if (current === request) {
+        fetched.value = []
+        fetchedFor = undefined
+        settled.value = false
+      }
     } finally {
-      if (current === request) loading.value = false
+      if (current === request) {
+        fetchingFor = undefined
+        loading.value = false
+      }
     }
-  }
-  if (immediate || props.debounce <= 0) void run()
-  else timer = setTimeout(run, props.debounce)
+  })()
+}
+
+function load(immediate = false): Promise<void> {
+  if (!props.fetch || locked.value) return Promise.resolve()
+  clearTimeout(timer)
+  timer = undefined
+  if (immediate || props.debounce <= 0 || !enough.value) return runFetch()
+  timer = setTimeout(() => {
+    timer = undefined
+    void runFetch()
+  }, props.debounce)
+  return Promise.resolve()
 }
 
 /* the popup */
@@ -122,9 +163,21 @@ const open = computed({
     wanted.value &&
     focused.value &&
     !locked.value &&
-    (loading.value || suggestions.value.length > 0 || (!!slots.empty && enough.value)),
+    (loading.value ||
+      suggestions.value.length > 0 ||
+      (!!slots.empty && enough.value && (!props.fetch || settled.value))),
   set: (value) => (wanted.value = value),
 })
+
+// Replacing `fetch` invalidates cached suggestions and reloads while the list is open.
+watch(
+  () => props.fetch,
+  (nextFetch) => {
+    const shouldReload = !!nextFetch && focused.value && wanted.value && !locked.value
+    resetFetchState()
+    if (shouldReload) void runFetch()
+  },
+)
 const popup = usePopup({
   open,
   trigger: 'manual',
@@ -208,8 +261,11 @@ async function choose(option: AutocompleteOption | undefined) {
   if (!props.fetch) return
   // the suggestions were for the text before: whatever was on its way is dropped
   clearTimeout(timer)
-  request++
+  timer = undefined
+  const token = ++request
   fetchedFor = undefined
+  fetchingFor = undefined
+  settled.value = false
   loading.value = false
   // closing: the list stays as it was while it fades, and is fetched again when it opens
   if (props.hideOnSelect) return
@@ -218,27 +274,50 @@ async function choose(option: AutocompleteOption | undefined) {
   loading.value = true
   // a bound value comes back from the parent on the next render
   await nextTick()
-  load(true)
+  if (token !== request) return
+  if (!props.fetch || locked.value) {
+    loading.value = false
+    return
+  }
+  void load(true)
 }
 
 /** Fetch again when the suggestions are not for the text in the field, showing none until they come. */
-function refresh() {
-  if (!props.fetch || fetchedFor === model.value) return
+function ensureFetched() {
+  if (!props.fetch || locked.value) return
+  if (fetchedFor === model.value || (loading.value && fetchingFor === model.value)) return
   fetched.value = []
-  load(true)
+  settled.value = false
+  void load(true)
+}
+
+/** Clear cached `fetch` results and drop any pending request so the next open fetches again. */
+function invalidate() {
+  resetFetchState()
+}
+
+/** Clear cached `fetch` results and immediately fetch again for the current text. */
+function refresh(): Promise<void> {
+  resetFetchState()
+  if (!props.fetch || locked.value) return Promise.resolve()
+  return runFetch()
 }
 
 // A bound value comes back from the parent on the next render.
 async function onInput() {
+  if (locked.value) return
   wanted.value = true
+  const current = request
   await nextTick()
-  load()
+  if (current !== request) return
+  void load()
 }
 
 function onFocus() {
   focused.value = true
+  if (locked.value) return
   wanted.value = true
-  refresh()
+  ensureFetched()
 }
 
 function onBlur(event: FocusEvent) {
@@ -258,7 +337,7 @@ function onKeydown(event: KeyboardEvent) {
       event.preventDefault()
       if (!open.value) {
         wanted.value = true
-        refresh()
+        ensureFetched()
         return
       }
       move(event.key === 'ArrowDown' ? 1 : -1)
@@ -298,6 +377,8 @@ const inputAttrs = computed(() => ({
 defineExpose<AutocompleteExpose>({
   focus: () => inputRef.value?.focus(),
   blur: () => inputRef.value?.blur(),
+  invalidate,
+  refresh,
 })
 </script>
 
@@ -390,7 +471,10 @@ defineExpose<AutocompleteExpose>({
           <DouSpinner size="sm" />
           {{ t('autocomplete.loading') }}
         </div>
-        <div v-else-if="!loading && !suggestions.length" :class="ns.e('status')">
+        <div
+          v-else-if="!loading && !suggestions.length && slots.empty && (!fetch || settled)"
+          :class="ns.e('status')"
+        >
           <slot name="empty" />
         </div>
       </div>

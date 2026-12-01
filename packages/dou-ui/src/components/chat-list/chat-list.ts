@@ -26,6 +26,11 @@ export interface ChatListProps<T = any> {
   autoScroll?: boolean
   /** How close to the bottom, in px, still counts as at the bottom. */
   threshold?: number
+  /**
+   * How close to the top, in px, counts as reaching the top and triggers
+   * `topReached` while scrolling upward.
+   */
+  topThreshold?: number
   /** Show a button that scrolls back down while the list is away from the bottom. */
   showScrollButton?: boolean
   /**
@@ -49,14 +54,17 @@ export interface ChatListProps<T = any> {
   items?: T[]
   /** With `items`, a property of each message, or a function, that gives it a unique key. */
   itemKey?: string | ((item: T, index: number) => VirtualListKey)
-  /** With `items`, the height in px to assume for a message not rendered yet. */
-  estimateSize?: number
+  /**
+   * With `items`, the height in px to assume for a message not rendered yet,
+   * or a function returning an estimated height for each message.
+   */
+  estimateSize?: number | ((item: T, index: number) => number)
 }
 
 export interface ChatListEmits {
   /** Whether the list is at the bottom changed. */
   atBottomChange: [atBottom: boolean]
-  /** Scrolled to the very top, e.g. to load earlier messages. */
+  /** Scrolled within `topThreshold` of the top while scrolling upward, e.g. to load earlier messages. */
   topReached: []
 }
 

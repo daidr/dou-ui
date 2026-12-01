@@ -3,7 +3,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouChatList, useTouchScroll } from '../../../index'
-import type { ChatListExpose } from '../chat-list'
+import type { ChatListExpose, ChatListProps } from '../chat-list'
 
 function sized(el: HTMLElement, scrollHeight: number, clientHeight = 100) {
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
@@ -61,7 +61,44 @@ function createFakeResizeObserver() {
   }
 }
 
+const nativeUserAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent')
+const nativeMaxTouchPoints = Object.getOwnPropertyDescriptor(Navigator.prototype, 'maxTouchPoints')
+const nativeVendor = Object.getOwnPropertyDescriptor(Navigator.prototype, 'vendor')
+const nativeGestureEvent = Object.getOwnPropertyDescriptor(window, 'GestureEvent')
+const nativeOnScrollEnd = Object.getOwnPropertyDescriptor(document.documentElement, 'onscrollend')
+
+function restoreHost() {
+  if (nativeUserAgent) Object.defineProperty(navigator, 'userAgent', nativeUserAgent)
+  if (nativeMaxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', nativeMaxTouchPoints)
+  if (nativeVendor) Object.defineProperty(navigator, 'vendor', nativeVendor)
+  if (nativeGestureEvent) Object.defineProperty(window, 'GestureEvent', nativeGestureEvent)
+  else Reflect.deleteProperty(window, 'GestureEvent')
+  if (nativeOnScrollEnd)
+    Object.defineProperty(document.documentElement, 'onscrollend', nativeOnScrollEnd)
+  else Reflect.deleteProperty(document.documentElement, 'onscrollend')
+}
+
+function mockIOSScrollEnd() {
+  Object.defineProperty(navigator, 'userAgent', {
+    configurable: true,
+    get: () =>
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1',
+  })
+  Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 })
+  Object.defineProperty(navigator, 'vendor', {
+    configurable: true,
+    get: () => 'Apple Computer, Inc.',
+  })
+  Object.defineProperty(window, 'GestureEvent', { configurable: true, value: Event })
+  Object.defineProperty(document.documentElement, 'onscrollend', {
+    configurable: true,
+    writable: true,
+    value: null,
+  })
+}
+
 afterEach(() => {
+  restoreHost()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   document.body.innerHTML = ''
@@ -98,21 +135,158 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
-  it('reports reaching the top once per visit', async () => {
-    const wrapper = mount(DouChatList)
+  it('reports reaching the top once per visit and supports topThreshold preloading', async () => {
+    const wrapper = mount(DouChatList, {
+      props: { topThreshold: 200 },
+      attachTo: document.body,
+    })
     const viewport = wrapper.get('.dou-chat-list__viewport')
     const el = viewport.element as HTMLElement
-    sized(el, 1000)
-    el.scrollTop = 0
+    sized(el, 1000, 100)
+    // Start away from top (bottom = 900); downward or initial scroll must not emit topReached
+    el.scrollTop = 900
     await viewport.trigger('scroll')
+    expect(wrapper.emitted('topReached')).toBeUndefined()
+
+    // Scroll upward into topThreshold (180 <= 200) -> fires immediately once without waiting for 0px
+    el.scrollTop = 180
+    await viewport.trigger('scroll')
+    el.scrollTop = 60
+    await viewport.trigger('scroll')
+    el.scrollTop = 0
     await viewport.trigger('scroll')
     expect(wrapper.emitted('topReached')).toHaveLength(1)
-    el.scrollTop = 300
+
+    // Scrolling downward while still within topThreshold must not re-trigger
+    el.scrollTop = 150
     await viewport.trigger('scroll')
-    el.scrollTop = 0
+    expect(wrapper.emitted('topReached')).toHaveLength(1)
+
+    // Leaving topThreshold (350 > 200) resets the latch; scrolling upward back into threshold fires again
+    el.scrollTop = 350
+    await viewport.trigger('scroll')
+    el.scrollTop = 190
     await viewport.trigger('scroll')
     expect(wrapper.emitted('topReached')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('does not falsely emit topReached on initial mount or downward scroll even for short lists', async () => {
+    const ro = createFakeResizeObserver()
+    const wrapper = mount(DouChatList, {
+      props: { topThreshold: 320 },
+      slots: { default: () => [h('p', '消息 1'), h('p', '消息 2')] },
+      attachTo: document.body,
+    })
+    const viewport = wrapper.get('.dou-chat-list__viewport')
+    const el = viewport.element as HTMLElement
+    let scrollHeight = 500
+    let top = 0
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 400 })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.min(Math.max(0, scrollHeight - 400), Math.max(0, value))
+      },
+    })
+
+    // Initial auto-scroll to bottom (maxTop = 100 <= topThreshold 320)
+    ro.fire()
+    expect(top).toBe(100)
+    await viewport.trigger('scroll')
+    expect(wrapper.emitted('topReached')).toBeUndefined()
+
+    // Streaming growth keeps moving down within topThreshold -> still no topReached
+    scrollHeight = 560
+    ro.fire()
+    expect(top).toBe(160)
+    await viewport.trigger('scroll')
+    expect(wrapper.emitted('topReached')).toBeUndefined()
+
+    // Real upward scroll inside topThreshold triggers topReached
+    top = 120
+    await viewport.trigger('scroll')
+    expect(wrapper.emitted('topReached')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('supports function estimateSize and resets topReached latch after small prepends in virtual mode', async () => {
+    interface Msg {
+      id: number
+      tall: boolean
+    }
+    const items = ref<Msg[]>(
+      Array.from({ length: 20 }, (_, i) => ({ id: i + 10, tall: i % 2 === 0 })),
+    )
+    const estimateCalls: number[] = []
+    const estimateSize: ChatListProps<Msg>['estimateSize'] = (item, index) => {
+      estimateCalls.push(index)
+      return item.tall ? 240 : 60
+    }
+    const wrapper = mount(
+      defineComponent({
+        emits: ['topReached'],
+        setup(_, { emit }) {
+          return () =>
+            h(
+              DouChatList,
+              {
+                items: items.value,
+                itemKey: 'id',
+                topThreshold: 320,
+                estimateSize: estimateSize as (item: unknown, index: number) => number,
+                onTopReached: () => emit('topReached'),
+              },
+              {
+                item: ({ item }: { item: Msg }) => h('div', { 'data-id': item.id }, `#${item.id}`),
+              },
+            )
+        },
+      }),
+      { attachTo: document.body },
+    )
+    const el = wrapper.get('.dou-virtual-list').element as HTMLElement
+    expect(estimateCalls.length).toBeGreaterThan(0)
+    // 10 tall (240px) + 10 short (60px) = 3000px total estimated height
+    let scrollHeight = 3000
+    let top = 800
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 400 })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value
+      },
+    })
+    el.dispatchEvent(new Event('scroll'))
     await nextTick()
+    // First rendered item around offset 800: items 0..5 = 240+60+240+60+240+60 = 900 -> index 4 starts at 600, index 5 at 840
+    const firstPad = wrapper.find('.dou-virtual-list__pad')
+    expect(firstPad.exists()).toBe(true)
+
+    // Scroll upward into topThreshold -> fires topReached #1
+    top = 100
+    el.dispatchEvent(new Event('scroll'))
+    expect(wrapper.emitted('topReached')).toHaveLength(1)
+
+    // Small prepend (+120px, still inside topThreshold: 100 + 120 = 220 <= 320)
+    scrollHeight += 120
+    items.value = [{ id: 8, tall: false }, { id: 9, tall: false }, ...items.value]
+    await nextTick()
+    await nextTick()
+    expect(top).toBe(220)
+    // Must not auto-emit without further upward scrolling
+    expect(wrapper.emitted('topReached')).toHaveLength(1)
+
+    // User continues scrolling upward -> latch was reset by prepend, so topReached #2 fires
+    top = 150
+    el.dispatchEvent(new Event('scroll'))
+    expect(wrapper.emitted('topReached')).toHaveLength(2)
+
+    wrapper.unmount()
   })
 
   it('keeps following new content when the target is not in the list', async () => {
@@ -558,6 +732,7 @@ describe('DouChatList', () => {
   })
 
   it('does not re-engage following when ResizeObserver/scroll fires before anchor shiftScroll catches up', async () => {
+    mockIOSScrollEnd()
     const ro = createFakeResizeObserver()
     let touch!: ReturnType<typeof useTouchScroll>
     const Host = defineComponent({
@@ -568,18 +743,24 @@ describe('DouChatList', () => {
     })
     const wrapper = mount(Host, { attachTo: document.body })
     const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
 
-    let scrollHeight = 11_454
+    let logicalScrollHeight = 11_454
     const clientHeight = 758
     let top = 10_696
-    let dropWrites = false
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    Object.defineProperty(el, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        const marginTop = Number.parseFloat(content.style.marginTop || '0') || 0
+        return Math.max(clientHeight, logicalScrollHeight + Math.min(0, marginTop))
+      },
+    })
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
     Object.defineProperty(el, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value: number) => {
-        if (!dropWrites) top = value
+        top = value
       },
     })
     el.dispatchEvent(new Event('scroll'))
@@ -592,31 +773,38 @@ describe('DouChatList', () => {
     el.dispatchEvent(touchEvent('touchend', []))
 
     // Item above viewport mounts (+245px) and a scroll event arrives BEFORE shiftScroll runs
-    scrollHeight += 245 // maxTop = 10941
+    logicalScrollHeight += 245 // maxTop = 10941
     top = 10_675 // user momentum moved up another 5px
     el.dispatchEvent(new Event('scroll'))
 
-    // Now useMeasuredSizes shifts scroll by +245 while iOS drops writes during momentum
-    dropWrites = true
+    // Now useMeasuredSizes shifts scroll by +245 -> deferred via negative margin-top during iOS momentum
     touch.shiftScroll(el, 245)
     expect(touch.pendingShift(el)).toBe(245)
+    expect(content.style.marginTop).toBe('-245px')
 
-    // Next momentum scroll event moves up another 5px: logicalTop jumps from 10675 to 10915
-    // (dist drops from 266 to 26, or even 20 inside threshold if step was 0)
+    // Next momentum scroll event arrives: logicalTop jumps from 10675 to 10920 inside threshold,
+    // which is entirely anchor shift (userDelta = 0) and must NOT re-engage following.
     top = 10_675
     el.dispatchEvent(new Event('scroll'))
 
-    // Streaming/spacer ResizeObserver runs after momentum -> must NOT snap to bottom!
-    dropWrites = false
-    scrollHeight += 60
+    // Streaming/spacer ResizeObserver runs -> must NOT snap to bottom!
+    logicalScrollHeight += 60
     ro.fire()
     expect(top).toBe(10_675)
+
+    // Scrollend absorbs cleanly to 10920 and stays unfollowed
+    el.dispatchEvent(new Event('scrollend'))
+    expect(top).toBe(10_920)
+    expect(content.style.marginTop).toBe('')
+    logicalScrollHeight += 60
+    ro.fire()
+    expect(top).toBe(10_920)
 
     wrapper.unmount()
   })
 
-  it('does not re-engage following when makeLost() rounds a fractional shift up', () => {
-    vi.useFakeTimers()
+  it('does not re-engage following when absorbShift rounds a fractional shift up', () => {
+    mockIOSScrollEnd()
     const ro = createFakeResizeObserver()
     let touch!: ReturnType<typeof useTouchScroll>
     const Host = defineComponent({
@@ -627,19 +815,22 @@ describe('DouChatList', () => {
     })
     const wrapper = mount(Host, { attachTo: document.body })
     const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
 
-    let scrollHeight = 11_454
+    let logicalScrollHeight = 11_454
     const clientHeight = 758
     let top = 10_696
-    let dropWrites = false
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    const scrollHeightOf = () => {
+      const marginTop = Number.parseFloat(content.style.marginTop || '0') || 0
+      return Math.max(clientHeight, logicalScrollHeight + Math.min(0, marginTop))
+    }
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: scrollHeightOf })
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
     Object.defineProperty(el, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value: number) => {
-        if (dropWrites) return
-        const maxTop = Math.max(0, scrollHeight - clientHeight)
+        const maxTop = Math.max(0, scrollHeightOf() - clientHeight)
         top = Math.min(maxTop, Math.max(0, Math.round(value)))
       },
     })
@@ -652,9 +843,8 @@ describe('DouChatList', () => {
     el.dispatchEvent(new Event('scroll'))
     el.dispatchEvent(touchEvent('touchend', []))
 
-    // Item above grows by a fractional borderBox height while iOS drops scrollTop writes
-    scrollHeight += 246 // maxTop = 10942
-    dropWrites = true
+    // Item above grows by a fractional borderBox height -> deferred via negative margin-top
+    logicalScrollHeight += 246 // logical maxTop = 10942
     touch.shiftScroll(el, 245.984375)
     expect(touch.pendingShift(el)).toBeCloseTo(245.984375, 6)
 
@@ -662,22 +852,21 @@ describe('DouChatList', () => {
     top = 10_675
     el.dispatchEvent(new Event('scroll'))
 
-    // Settle applies makeLost() -> 10920.984375 rounds UP to 10921 (+0.015625px)
-    dropWrites = false
-    vi.advanceTimersByTime(200)
+    // Native scrollend absorbs -> 10920.984375 rounds UP to 10921 (+0.015625px)
+    el.dispatchEvent(new Event('scrollend'))
     expect(top).toBe(10_921)
     el.dispatchEvent(new Event('scroll'))
 
     // Must NOT falsely flip following back to true on the +0.015625px quantization diff
-    scrollHeight += 80
+    logicalScrollHeight += 80
     ro.fire()
     expect(top).toBe(10_921)
 
     wrapper.unmount()
   })
 
-  it('keeps following enabled when makeLost() floors a fractional shift down', () => {
-    vi.useFakeTimers()
+  it('keeps following enabled when absorbShift floors a fractional shift down', () => {
+    mockIOSScrollEnd()
     const ro = createFakeResizeObserver()
     let touch!: ReturnType<typeof useTouchScroll>
     const Host = defineComponent({
@@ -688,28 +877,31 @@ describe('DouChatList', () => {
     })
     const wrapper = mount(Host, { attachTo: document.body })
     const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
 
-    let scrollHeight = 11_454
+    let logicalScrollHeight = 11_454
     const clientHeight = 758
     let top = 10_696
-    let dropWrites = false
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    const scrollHeightOf = () => {
+      const marginTop = Number.parseFloat(content.style.marginTop || '0') || 0
+      return Math.max(clientHeight, logicalScrollHeight + Math.min(0, marginTop))
+    }
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: scrollHeightOf })
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
     Object.defineProperty(el, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value: number) => {
-        if (dropWrites) return
-        const maxTop = Math.max(0, scrollHeight - clientHeight)
+        const maxTop = Math.max(0, scrollHeightOf() - clientHeight)
         top = Math.min(maxTop, Math.max(0, Math.floor(value)))
       },
     })
     el.dispatchEvent(new Event('scroll'))
 
-    // User stays at bottom (following = true) while a touch scroll happens without upward drag
+    // User stays at bottom (following = true) while touching/scrolling downward slightly
     document.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
-    scrollHeight += 246 // maxTop = 10942
-    dropWrites = true
+    document.dispatchEvent(touchEvent('touchmove', [{ clientY: 480 }]))
+    logicalScrollHeight += 246 // logical maxTop = 10942
     touch.shiftScroll(el, 245.984375)
     expect(touch.pendingShift(el)).toBeCloseTo(245.984375, 6)
 
@@ -717,34 +909,32 @@ describe('DouChatList', () => {
     el.dispatchEvent(new Event('scroll'))
     document.dispatchEvent(touchEvent('touchend', []))
 
-    // Settle applies makeLost() -> 10941.984375 floors DOWN to 10941 (-0.984375px)
-    dropWrites = false
-    vi.advanceTimersByTime(200)
+    // Absorb on scrollend -> 10941.984375 floors DOWN to 10941 (-0.984375px)
+    el.dispatchEvent(new Event('scrollend'))
     expect(top).toBe(10_941)
     el.dispatchEvent(new Event('scroll'))
 
     // Must NOT falsely turn following off on the -0.984375px quantization diff
-    scrollHeight += 80
+    logicalScrollHeight += 80
     ro.fire()
-    expect(top).toBe(scrollHeight - clientHeight)
+    expect(top).toBe(logicalScrollHeight - clientHeight)
 
     wrapper.unmount()
   })
 
-  it('does not flip following back to true while a negative shift is awaiting async drop verification', () => {
-    vi.useFakeTimers()
+  it('keeps following off when a negative shrinkage shift compensates synchronously on iOS', () => {
+    mockIOSScrollEnd()
     const ro = createFakeResizeObserver()
     let touch!: ReturnType<typeof useTouchScroll>
-    const listRef = ref<ChatListExpose>()
     const Host = defineComponent({
       setup() {
         touch = useTouchScroll()
-        return () =>
-          h(DouChatList, { ref: listRef, threshold: 24 }, { default: () => h('p', '消息') })
+        return () => h(DouChatList, { threshold: 24 }, { default: () => h('p', '消息') })
       },
     })
     const wrapper = mount(Host, { attachTo: document.body })
     const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
 
     let scrollHeight = 1400
     const clientHeight = 400
@@ -760,29 +950,20 @@ describe('DouChatList', () => {
     })
     el.dispatchEvent(new Event('scroll'))
 
-    // Quick upward flick and finger lift (touchDirection resets to null, momentum active)
+    // Quick upward flick and finger lift (following = false, momentum active)
     el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
     el.dispatchEvent(touchEvent('touchmove', [{ clientY: 510 }]))
     el.dispatchEvent(touchEvent('touchend', []))
 
-    // First scroll event of this touch (step is still undefined in useTouchScroll)
     top = 990
     el.dispatchEvent(new Event('scroll'))
 
-    // Shorter item mounts above (-70px) while bottom grows (+60px), net scrollHeight = 1390 (maxTop = 990)
+    // Shorter item mounts above (-70px) while bottom grows (+60px), net scrollHeight = 1390 (maxTop = 990).
+    // Negative shrinkage must compensate synchronously (never deferred, no blank hole) and keep following = false.
     scrollHeight = 1390
     touch.shiftScroll(el, -70)
-    expect(top).toBe(920)
-    // Scroll event for the write itself runs
-    el.dispatchEvent(new Event('scroll'))
-
-    // Next momentum frame: iOS asynchronously drops the -70 write back to `from` (990, inside threshold).
-    // checkShift records shift.first = 990 without setting pendingShift yet.
-    top = 990
-    el.dispatchEvent(new Event('scroll'))
-
-    // Settle detects the dropped shift and restores -70 via makeLost()
-    vi.advanceTimersByTime(200)
+    expect(touch.pendingShift(el)).toBe(0)
+    expect(content.style.marginTop).toBe('')
     expect(top).toBe(920)
     el.dispatchEvent(new Event('scroll'))
 
@@ -791,44 +972,11 @@ describe('DouChatList', () => {
     ro.fire()
     expect(top).toBe(920)
 
-    // Re-enter following via scrollToBottom, then verify the 2nd-momentum-event path
-    // where checkShift confirms wasDropped before settle().
-    scrollHeight = 1400
-    listRef.value!.scrollToBottom('auto')
-    top = 1000
-    el.dispatchEvent(new Event('scroll'))
-
-    el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
-    el.dispatchEvent(touchEvent('touchmove', [{ clientY: 510 }]))
-    el.dispatchEvent(touchEvent('touchend', []))
-
-    top = 990
-    el.dispatchEvent(new Event('scroll'))
-    scrollHeight = 1390
-    touch.shiftScroll(el, -70)
-    expect(top).toBe(920)
-    el.dispatchEvent(new Event('scroll'))
-
-    // 1st momentum event after shift: iOS drops -70 back to 985 (5px upward momentum from 990)
-    top = 985
-    el.dispatchEvent(new Event('scroll'))
-    // 2nd momentum event: another -5px to 980 -> checkShift confirms wasDropped and sets pendingShift = -70
-    top = 980
-    el.dispatchEvent(new Event('scroll'))
-    expect(touch.pendingShift(el)).toBe(-70)
-
-    vi.advanceTimersByTime(200)
-    expect(top).toBe(910)
-    el.dispatchEvent(new Event('scroll'))
-
-    scrollHeight = 1520
-    ro.fire()
-    expect(top).toBe(910)
-
     wrapper.unmount()
   })
 
   it('detects bottom rubber-band overscroll from native scrollTop rather than pendingShift', () => {
+    mockIOSScrollEnd()
     vi.useFakeTimers()
     const ro = createFakeResizeObserver()
     let touch!: ReturnType<typeof useTouchScroll>
@@ -840,42 +988,46 @@ describe('DouChatList', () => {
     })
     const wrapper = mount(Host, { attachTo: document.body })
     const el = wrapper.get('.dou-chat-list__viewport').element as HTMLElement
+    const content = wrapper.get('.dou-chat-list__content').element as HTMLElement
 
-    let scrollHeight = 1000
+    let logicalScrollHeight = 1000
     const clientHeight = 400
     let top = 600
-    let dropWrites = false
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    Object.defineProperty(el, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        const marginTop = Number.parseFloat(content.style.marginTop || '0') || 0
+        return Math.max(clientHeight, logicalScrollHeight + Math.min(0, marginTop))
+      },
+    })
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
     Object.defineProperty(el, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value: number) => {
-        if (!dropWrites) top = value
+        top = value
       },
     })
     el.dispatchEvent(new Event('scroll'))
 
-    // 1. Negative pendingShift while natively bouncing past bottom must still count as bouncing
+    // 1. While natively bouncing past bottom, shifts are never deferred into pendingShift,
+    // and relaxing the finger downward while still stretched past bottom keeps following = true.
     el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
     el.dispatchEvent(touchEvent('touchmove', [{ clientY: 460 }]))
-    top = 625 // 25px past maxTop = 600
+    top = 625 // 25px past physical maxTop = 600
     el.dispatchEvent(new Event('scroll'))
-    dropWrites = true
     touch.shiftScroll(el, -40)
-    expect(touch.pendingShift(el)).toBe(-40)
+    expect(touch.pendingShift(el)).toBe(0)
+    top = 625 // still natively stretched past bottom during rubber-band pull
 
-    // Relaxing the finger downward while still natively stretched past bottom must keep following = true
     el.dispatchEvent(touchEvent('touchmove', [{ clientY: 472 }]))
-    // Content grows slightly (maxTop = 610), keeping native top = 625 still bouncing past bottom
-    scrollHeight = 1010
+    logicalScrollHeight = 1010
     ro.fire()
     // Lifting finger while still natively bouncing must defer follow() until settled
     el.dispatchEvent(touchEvent('touchend', []))
     expect(top).toBe(625)
 
     // After bounce finishes and touch settles, deferred follow() snaps to bottom
-    dropWrites = false
     top = 600
     el.dispatchEvent(new Event('scroll'))
     vi.advanceTimersByTime(200)
@@ -885,13 +1037,14 @@ describe('DouChatList', () => {
     top = 610
     el.dispatchEvent(new Event('scroll'))
     el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
-    scrollHeight = 1250
-    dropWrites = true
+    el.dispatchEvent(touchEvent('touchmove', [{ clientY: 495 }]))
+    logicalScrollHeight = 1210
     touch.shiftScroll(el, 200)
     expect(touch.pendingShift(el)).toBe(200)
+    expect(content.style.marginTop).toBe('-200px')
 
-    // Content below collapses so maxTop = 600 while native top = 580 (< maxTop, NOT bouncing)
-    scrollHeight = 1000
+    // Content below collapses so physical maxTop = 600 while native top = 580 (< maxTop, NOT bouncing)
+    logicalScrollHeight = 1200 // physical scrollHeight = 1200 - 200 = 1000 -> physical maxTop = 600
     top = 580
     el.dispatchEvent(new Event('scroll'))
     // Real upward touch drag must turn following = false immediately despite top + pendingShift > maxTop
@@ -899,11 +1052,10 @@ describe('DouChatList', () => {
     top = 556
     el.dispatchEvent(new Event('scroll'))
     el.dispatchEvent(touchEvent('touchend', []))
+    el.dispatchEvent(new Event('scrollend'))
 
-    dropWrites = false
-    vi.advanceTimersByTime(200)
     const settledTop = top
-    scrollHeight = 1160
+    logicalScrollHeight = 1360
     ro.fire()
     expect(top).toBe(settledTop)
 

@@ -4,6 +4,7 @@ import { computed, nextTick, onUpdated, ref, useId, useTemplateRef, watch } from
 import { GROUP_START, useGroupedWindow } from '../../composables/use-grouped-window'
 import { ariaHotkey, useApplePlatform } from '../../composables/use-hotkey'
 import { useMeasuredSizes } from '../../composables/use-measured-sizes'
+import { useTouchScroll } from '../../composables/use-touch-scroll'
 import { isComposing } from '../../utils/keyboard'
 import { useNamespace } from '../../utils/namespace'
 import { devWarn } from '../../utils/status-check'
@@ -123,12 +124,14 @@ const places = computed(() =>
   groups.value.flatMap((group, at) => group.entries.map((_, index) => [at, index] as const)),
 )
 let estimate: number | undefined
+const touch = useTouchScroll()
 const measured = useMeasuredSizes<CommandValue>({
   count: () => flat.value.length,
   keyOf: (index) => flat.value[index]!.item.value,
   estimate: () => estimate ?? 36,
   container: () => listRef.value,
   start: (index) => windowing.startOf(...places.value[index]!),
+  onShift: () => windowing.syncScroll(),
 })
 const windowing = useGroupedWindow({
   container: () => listRef.value,
@@ -146,7 +149,10 @@ const groupWindows = computed(() =>
   }),
 )
 watch(flatKey, () => {
-  if (listRef.value) listRef.value.scrollTop = 0
+  if (listRef.value) {
+    touch.clearShift(listRef.value)
+    listRef.value.scrollTop = 0
+  }
 })
 watch(
   () => props.items,

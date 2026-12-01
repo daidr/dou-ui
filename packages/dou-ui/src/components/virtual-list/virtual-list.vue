@@ -56,9 +56,6 @@ const sizeBy = (size: number | ((item: T, index: number) => number), index: numb
 
 const touch = useTouchScroll()
 const pendingOffset = computed(() => touch.pendingShift(elRef.value))
-const spacerStyle = computed(() =>
-  pendingOffset.value ? { transform: `translateY(${-pendingOffset.value}px)` } : undefined,
-)
 
 function logicalTopOf(el: HTMLElement) {
   return Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el))
@@ -73,7 +70,6 @@ const measuredSizes = useMeasuredSizes({
   container: () => elRef.value,
   onShift: (_shift, el) => {
     syncScroll(el)
-    if (touch.active.value) touch.whenSettled(syncAfterTouch)
   },
 })
 const fixedOffsets = computed(() =>
@@ -126,19 +122,23 @@ const style = computed(() =>
 let reachedEnd = false
 function onScroll(event: Event) {
   const el = event.currentTarget as HTMLElement
+  const pending = touch.pendingShift(el)
   // iOS reports positions past either end while the content bounces back
-  scrollTop.value = logicalTopOf(el)
+  const top = logicalTopOf(el)
+  scrollTop.value = top
   remember(el)
   emit('scroll', event)
-  const atEnd =
-    el.scrollTop + touch.pendingShift(el) + el.clientHeight >= el.scrollHeight - props.endThreshold
+  const atEnd = top + el.clientHeight >= el.scrollHeight + pending - props.endThreshold
   if (atEnd && !reachedEnd && props.items.length) emit('endReached')
   reachedEnd = atEnd
 }
 // New items push the end away again.
 watch(
   () => props.items.length,
-  () => (reachedEnd = false),
+  (length) => {
+    reachedEnd = false
+    if (!length) touch.clearShift(elRef.value)
+  },
 )
 
 // With measured items, items added or removed above the view keep the
@@ -158,10 +158,13 @@ function syncScroll(el: HTMLElement) {
   scrollTop.value = logicalTopOf(el)
   remember(el)
 }
-function syncAfterTouch() {
-  const el = elRef.value
-  if (el) syncScroll(el)
-}
+watch(
+  pendingOffset,
+  (next, prev) => {
+    if (prev > 0 && next === 0 && elRef.value?.isConnected) syncScroll(elRef.value)
+  },
+  { flush: 'sync' },
+)
 function targetOf(items: T[]) {
   const held = anchor
   if (!held) return undefined
@@ -184,10 +187,8 @@ watch(
     const el = elRef.value
     const target = targetOf(items)
     if (!el || target === undefined) return
-    // a move iOS drops during a touch scroll is made once it is over
     touch.shiftScroll(el, target - logicalTopOf(el))
     syncScroll(el)
-    if (touch.active.value) touch.whenSettled(syncAfterTouch)
   },
   { flush: 'post' },
 )
@@ -209,14 +210,16 @@ onBeforeUnmount(() => {
 function scrollTo(offset: number) {
   const el = elRef.value
   if (!el) return
-  touch.clearShift(el)
+  touch.absorbShift(el)
   el.scrollTop = offset
   // Rendering follows right away, without waiting for the scroll event.
   scrollTop.value = el.scrollTop
+  remember(el)
 }
 
 function scrollToIndex(index: number, align: VirtualListAlign = 'nearest', settle = 2) {
   if (index < 0 || index >= props.items.length) return
+  if (elRef.value) touch.absorbShift(elRef.value)
   // Measured items land where estimated at first; once the items around
   // the target are rendered and measured, aim again.
   if (measured.value && settle > 0 && typeof requestAnimationFrame !== 'undefined') {
@@ -248,7 +251,7 @@ defineExpose<VirtualListExpose>({
 
 <template>
   <div ref="el" tabindex="0" :class="ns.b()" :style="style" @scroll.passive="onScroll">
-    <div v-if="items.length" :class="ns.e('spacer')" :style="spacerStyle">
+    <div v-if="items.length" :class="ns.e('spacer')">
       <div
         v-if="spacerBefore > 0"
         :class="ns.e('pad')"

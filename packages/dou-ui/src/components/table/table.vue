@@ -25,6 +25,8 @@ import {
   GripVerticalIcon,
 } from '@dou-ui/icons'
 import { useMeasuredSizes } from '../../composables/use-measured-sizes'
+import { useTouchScroll } from '../../composables/use-touch-scroll'
+import { scrollPositionOf } from '../../utils/scroll'
 import { useNamespace } from '../../utils/namespace'
 import { DouButton } from '../button'
 import { useLocale } from '../config-provider/use-config'
@@ -510,10 +512,13 @@ const shadowStart = ref(false)
 const shadowEnd = ref(false)
 const viewport = ref(0)
 
+const touch = useTouchScroll()
+const pendingOffset = computed(() => touch.pendingShift(wrapper.value))
+
 function measureScroll() {
   const el = wrapper.value
   if (!el) return
-  scrollTop.value = el.scrollTop
+  scrollTop.value = Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el))
   viewport.value = el.clientHeight
   const max = el.scrollWidth - el.clientWidth
   // `scrollLeft` is negative in right-to-left pages.
@@ -521,6 +526,14 @@ function measureScroll() {
   shadowStart.value = left > 0
   shadowEnd.value = left < max - 1
 }
+
+watch(
+  pendingOffset,
+  (next, prev) => {
+    if (prev > 0 && next === 0 && wrapper.value?.isConnected) measureScroll()
+  },
+  { flush: 'sync' },
+)
 
 const observer = shallowRef<ResizeObserver>()
 onMounted(() => {
@@ -530,7 +543,10 @@ onMounted(() => {
   observer.value.observe(wrapper.value)
   if (tableEl.value) observer.value.observe(tableEl.value)
 })
-onBeforeUnmount(() => observer.value?.disconnect())
+onBeforeUnmount(() => {
+  observer.value?.disconnect()
+  touch.clearShift(wrapper.value)
+})
 
 // virtual rows: only those in view, with spacers standing in for the rest.
 // Without `rowHeight`, rows are measured once rendered, detail rows included.
@@ -543,6 +559,7 @@ const rowSizes = useMeasuredSizes({
   keyOf: (index) => rows.value[index]!.key,
   estimate: () => rowHeight.value,
   container: () => wrapper.value,
+  onShift: () => measureScroll(),
 })
 const fixedRowOffsets = computed(() => createOffsets(rows.value.length, () => rowHeight.value))
 const rowOffsets = computed(() =>

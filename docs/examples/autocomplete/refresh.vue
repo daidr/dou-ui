@@ -26,7 +26,7 @@ const fetchServices = computed(() => {
         resolve(
           catalog[currentRegion]
             .filter((name) => !text || name.includes(text))
-            .map((name) => ({ value: `${name}-v${rev}`, description: `${label} · 第 ${rev} 版` })),
+            .map((name) => ({ value: name, description: `${label} · 第 ${rev} 版` })),
         )
       }, 250),
     )

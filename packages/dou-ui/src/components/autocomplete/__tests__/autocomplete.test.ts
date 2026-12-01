@@ -642,6 +642,43 @@ describe('DouAutocomplete fetch cache invalidation & refresh', () => {
     expect(options()).toEqual(['b-1'])
     wrapper.unmount()
   })
+
+  it('clears the previous `fetchedFor` key when a later query fails, so reverting to it fetches again', async () => {
+    const fetch = vi.fn<(query: string) => Promise<string[]>>(async (query) => {
+      if (query === 'ab') throw new Error('offline')
+      return [`${query}-1`]
+    })
+    const wrapper = mount(DouAutocomplete, {
+      props: {
+        fetch,
+        debounce: 0,
+        modelValue: 'a',
+        'onUpdate:modelValue': (v: string) => wrapper.setProps({ modelValue: v }),
+      },
+      attachTo: document.body,
+    })
+    const input = wrapper.get('input')
+    await input.trigger('focus')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(options()).toEqual(['a-1'])
+
+    // a new query fails and clears `fetched`, which must also clear `fetchedFor`
+    await input.setValue('ab')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(options()).toEqual([])
+
+    // reverting to the earlier cached query must fetch again instead of hitting an empty cache
+    await input.trigger('blur')
+    await wrapper.setProps({ modelValue: 'a' })
+    await input.trigger('focus')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenLastCalledWith('a')
+    expect(options()).toEqual(['a-1'])
+    wrapper.unmount()
+  })
 })
 
 describe('DouAutocomplete highlight', () => {

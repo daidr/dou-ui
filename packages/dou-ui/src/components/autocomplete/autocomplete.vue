@@ -130,6 +130,7 @@ function runFetch(): Promise<void> {
       // not marked as fetched: focusing the field again tries once more
       if (current === request) {
         fetched.value = []
+        fetchedFor = undefined
         settled.value = false
       }
     } finally {

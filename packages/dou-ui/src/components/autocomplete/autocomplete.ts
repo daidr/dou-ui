@@ -86,9 +86,9 @@ export interface AutocompleteExpose {
    */
   invalidate: () => void
   /**
-   * Clear the `fetch` cache and immediately fetch suggestions again for the
-   * current text. Does nothing when `fetch` is unset, or while disabled or
-   * read-only.
+   * Clear the `fetch` cache and any pending request, then immediately fetch
+   * suggestions again for the current text. Skips fetching when `fetch` is
+   * unset, or while disabled or read-only.
    */
   refresh: () => Promise<void>
 }

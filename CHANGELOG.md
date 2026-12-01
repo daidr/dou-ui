@@ -7,6 +7,16 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.34 · 2026-12-01
+
+### 新增
+
+- **dou-ui**：`DouAutocomplete` 支持在外部数据源更新后刷新或失效 `fetch` 缓存：`fetch` 函数引用变化时自动清空旧缓存（列表展开时立即重新拉取），并新增 `invalidate()` 与 `refresh()` 实例方法。 ([#571](https://github.com/daidr/dou-ui/pull/571))
+
+### 修复
+
+- **dou-ui**：修复 `DouChatList`、`DouVirtualList` 与 `useTouchScroll` 在 iOS 向上加载历史消息时的画面跳变、顶部卡住与滚动条失真：`DouChatList` 新增 `topThreshold`（默认 `320`）顶部预加载阈值并将 `estimateSize` 扩展为支持 `(item, index) => number` 函数签名；`useTouchScroll` 改为仅对支持原生 `scrollend` 的 iOS 触摸/惯性期正向增高通过同步负 `margin-top` 暂存偏移，并在 `scrollend`、到达物理顶部、取消触摸、无位移轻点抬起或显式导航时同一任务内原子吸收，负向变矮与旧版 WebKit 宿主同步安全相对滚动，同时新增 `absorbShift` 方法。 ([#574](https://github.com/daidr/dou-ui/pull/574))
+
 ## 0.1.0-alpha.33 · 2026-11-29
 
 ### 修复

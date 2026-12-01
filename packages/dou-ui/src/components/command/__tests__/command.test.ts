@@ -138,6 +138,8 @@ const many = (count: number): CommandItem[] =>
 const isRow = (el: Element) => el.getAttribute('role') === 'option'
 /** The number in a row's label. */
 const label = (row: HTMLElement) => Number(/第 (\d+) 条/.exec(row.textContent!)![1])
+const marginTopOf = (el: Element) =>
+  Number.parseFloat((el.firstElementChild as HTMLElement | null)?.style.marginTop || '0') || 0
 
 /**
  * A stand-in for layout in happy-dom: rows are `height(row)` tall and stack
@@ -174,7 +176,7 @@ function fakeLayout(height: (row: HTMLElement) => number) {
   const contentOf = (el: Element) => {
     let content = 0
     for (const group of el.children) for (const child of group.children) content += sizeOf(child)
-    return content
+    return Math.max(300, content + Math.min(0, marginTopOf(el)))
   }
   const clamp = (el: Element, top: number) => Math.max(0, Math.min(top, contentOf(el) - 300))
   // Where an element is on screen: the list sits at 0 and its content scrolls.
@@ -182,7 +184,8 @@ function fakeLayout(height: (row: HTMLElement) => number) {
     if (el.getAttribute('role') === 'listbox') return 0
     const parent = el.parentElement
     if (!parent) return 0
-    const inner = parent.getAttribute('role') === 'listbox' ? -(tops.get(parent) ?? 0) : 0
+    const inner =
+      parent.getAttribute('role') === 'listbox' ? -(tops.get(parent) ?? 0) + marginTopOf(parent) : 0
     return screenTop(parent) + inner + topOf(el)
   }
   Object.defineProperty(proto, 'getBoundingClientRect', {
@@ -355,27 +358,74 @@ describe('DouCommand row height', () => {
       }
       const watched = () =>
         rows(list).find((row) => layout.shownAt(row) >= 0 && layout.shownAt(row) < 300)!
-      // without a touch, then with one where iOS drops every move made by code
-      for (const touch of [false, true]) {
-        const row = watched()
-        const name = row.textContent
-        const before = layout.shownAt(row)
-        if (touch) {
-          document.dispatchEvent(new Event('touchstart'))
-          layout.state.dropWrites = true
+      // without a touch, then on iOS with native scrollend where positive shifts defer via margin-top
+      const nativeUA = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent')
+      const nativeTouchPoints = Object.getOwnPropertyDescriptor(
+        Navigator.prototype,
+        'maxTouchPoints',
+      )
+      const nativeVendor = Object.getOwnPropertyDescriptor(Navigator.prototype, 'vendor')
+      const nativeGesture = Object.getOwnPropertyDescriptor(window, 'GestureEvent')
+      const nativeScrollEnd = Object.getOwnPropertyDescriptor(
+        document.documentElement,
+        'onscrollend',
+      )
+      try {
+        for (const touch of [false, true]) {
+          const row = watched()
+          const name = row.textContent
+          const before = layout.shownAt(row)
+          if (touch) {
+            Object.defineProperty(navigator, 'userAgent', {
+              configurable: true,
+              get: () =>
+                'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1',
+            })
+            Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 })
+            Object.defineProperty(navigator, 'vendor', {
+              configurable: true,
+              get: () => 'Apple Computer, Inc.',
+            })
+            Object.defineProperty(window, 'GestureEvent', { configurable: true, value: Event })
+            Object.defineProperty(document.documentElement, 'onscrollend', {
+              configurable: true,
+              writable: true,
+              value: null,
+            })
+            list.dispatchEvent(
+              Object.assign(new Event('touchstart', { bubbles: true }), {
+                touches: [{ identifier: 0, clientX: 100, clientY: 200 }],
+              }),
+            )
+            list.dispatchEvent(
+              Object.assign(new Event('touchmove', { bubbles: true }), {
+                touches: [{ identifier: 0, clientX: 100, clientY: 260 }],
+              }),
+            )
+          }
+          for (let step = 0; step < 4; step++) {
+            layout.scrollBy(list, -30)
+            await layout.settle()
+          }
+          if (touch) {
+            list.dispatchEvent(
+              Object.assign(new Event('touchend', { bubbles: true }), { touches: [] }),
+            )
+            list.dispatchEvent(new Event('scrollend'))
+            await layout.settle()
+          }
+          const same = rows(list).find((each) => each.textContent === name)!
+          expect(layout.shownAt(same)).toBeCloseTo(before + 120, 0)
         }
-        for (let step = 0; step < 4; step++) {
-          layout.scrollBy(list, -30)
-          await layout.settle()
-        }
-        if (touch) {
-          layout.state.dropWrites = false
-          document.dispatchEvent(Object.assign(new Event('touchend'), { touches: [] }))
-          await new Promise((resolve) => setTimeout(resolve, 200))
-          await layout.settle()
-        }
-        const same = rows(list).find((each) => each.textContent === name)!
-        expect(layout.shownAt(same)).toBeCloseTo(before + 120, 0)
+      } finally {
+        if (nativeUA) Object.defineProperty(navigator, 'userAgent', nativeUA)
+        if (nativeTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', nativeTouchPoints)
+        if (nativeVendor) Object.defineProperty(navigator, 'vendor', nativeVendor)
+        if (nativeGesture) Object.defineProperty(window, 'GestureEvent', nativeGesture)
+        else Reflect.deleteProperty(window, 'GestureEvent')
+        if (nativeScrollEnd)
+          Object.defineProperty(document.documentElement, 'onscrollend', nativeScrollEnd)
+        else Reflect.deleteProperty(document.documentElement, 'onscrollend')
       }
       wrapper.unmount()
     } finally {

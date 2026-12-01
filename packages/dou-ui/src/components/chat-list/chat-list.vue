@@ -4,14 +4,10 @@ import type { ForwardedAttributes } from '../../utils/install'
 import { ArrowDownIcon } from '@dou-ui/icons'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { DouVirtualList } from '../virtual-list'
-import type { VirtualListAlign, VirtualListExpose } from '../virtual-list'
+import type { VirtualListAlign, VirtualListExpose, VirtualListKey } from '../virtual-list'
 import { virtualItemKey } from '../virtual-list/virtual-list'
 import { useReducedMotion } from '../../composables/use-motion'
-import {
-  hasPendingShiftCheck,
-  scrollShiftTotalOf,
-  useTouchScroll,
-} from '../../composables/use-touch-scroll'
+import { scrollShiftTotalOf, useTouchScroll } from '../../composables/use-touch-scroll'
 import { scrollPositionOf } from '../../utils/scroll'
 import { useNamespace } from '../../utils/namespace'
 import { devWarn } from '../../utils/status-check'
@@ -39,6 +35,7 @@ const props = withDefaults(
   {
     autoScroll: true,
     threshold: 24,
+    topThreshold: 320,
     showScrollButton: true,
     bottomInset: undefined,
     bottomFade: false,
@@ -92,11 +89,13 @@ let following = true
 let lastTop = 0
 let lastDist = 0
 let lastMaxTop = 0
+let lastPhysicalMaxTop = 0
 let lastShifted = 0
 let lastObservedScrollHeight = 0
 let lastObservedClientHeight = 0
 let lastObservedContentHeight: number | undefined
 let atTop = false
+let topFirstKey: VirtualListKey | undefined
 let touchingViewport = false
 let listeningDocumentTouch = false
 let touchId: number | undefined
@@ -110,50 +109,67 @@ let pendingFollow = false
 // like scrolling up or drop a deferred follow().
 let bottomBounceOrigin: number | undefined
 const touch = useTouchScroll()
-const plainContentStyle = computed(() => {
-  const offset = !props.items ? touch.pendingShift(plainViewport.value) : 0
-  return offset ? { transform: `translateY(${-offset}px)` } : undefined
-})
 
-function maxTopOf(el: HTMLElement) {
+function physicalMaxTopOf(el: HTMLElement) {
   return Math.max(0, el.scrollHeight - el.clientHeight)
 }
 
+function logicalMaxTopOf(el: HTMLElement) {
+  return Math.max(0, el.scrollHeight + touch.pendingShift(el) - el.clientHeight)
+}
+
 function logicalTopOf(el: HTMLElement) {
-  const maxTop = maxTopOf(el)
+  const maxTop = logicalMaxTopOf(el)
   return Math.min(maxTop, Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)))
 }
 
 function distanceToBottom(el: HTMLElement) {
-  return Math.max(0, maxTopOf(el) - logicalTopOf(el))
+  return Math.max(0, logicalMaxTopOf(el) - logicalTopOf(el))
 }
 
 // Use a 1px margin so sub-pixel scrollTop values on high-DPI displays
 // (where scrollHeight/clientHeight are rounded integers) do not look like
 // iOS rubber-band overscroll past the bottom.
 function isBouncingBottom(el: HTMLElement) {
-  return el.scrollTop > maxTopOf(el) + 1
+  return el.scrollTop > physicalMaxTopOf(el) + 1
 }
 
 function clearBottomBounce() {
   bottomBounceOrigin = undefined
 }
 
+function firstItemKeyOf() {
+  return props.items?.length ? virtualItemKey(props.itemKey, props.items[0]!, 0) : undefined
+}
+
+function topThresholdOf() {
+  return Math.max(0, props.topThreshold)
+}
+
+function isNearTop(el: HTMLElement) {
+  return logicalMaxTopOf(el) > 0 && logicalTopOf(el) <= topThresholdOf()
+}
+
 function syncPosition(el: HTMLElement) {
-  const maxTop = maxTopOf(el)
+  const physicalMaxTop = physicalMaxTopOf(el)
+  const maxTop = logicalMaxTopOf(el)
   const top = logicalTopOf(el)
   lastTop = top
   lastDist = Math.max(0, maxTop - top)
   lastMaxTop = maxTop
+  lastPhysicalMaxTop = physicalMaxTop
   lastShifted = scrollShiftTotalOf(el)
+  if (!isNearTop(el)) {
+    atTop = false
+    setTopAnchor(el, undefined)
+  }
 }
-
-const isTop = (el: HTMLElement) => logicalTopOf(el) <= 0 && el.scrollHeight > el.clientHeight
 
 function onScroll() {
   const el = viewportRef.value
   if (!el) return
-  const maxTop = maxTopOf(el)
+  const physicalMaxTop = physicalMaxTopOf(el)
+  const maxTop = logicalMaxTopOf(el)
   const top = logicalTopOf(el)
   const dist = Math.max(0, maxTop - top)
   const near = dist <= props.threshold
@@ -168,7 +184,7 @@ function onScroll() {
     if (
       touch.active.value &&
       following &&
-      el.scrollTop >= Math.min(bottomBounceOrigin, maxTop) - 1
+      el.scrollTop >= Math.min(bottomBounceOrigin, physicalMaxTop) - 1
     ) {
       inBottomBounce = true
     } else {
@@ -192,16 +208,18 @@ function onScroll() {
     following = false
     pendingFollow = false
     clearBottomBounce()
-  } else if (near && movedDown && touchDirection !== 'up' && !hasPendingShiftCheck(el)) {
+  } else if (near && movedDown && touchDirection !== 'up') {
     following = true
   }
 
   const keepBounceBaseline =
-    inBottomBounce || (following && isBouncingBottom(el) && lastDist <= 1 && maxTop > lastMaxTop)
+    inBottomBounce ||
+    (following && isBouncingBottom(el) && lastDist <= 1 && physicalMaxTop > lastPhysicalMaxTop)
   if (!keepBounceBaseline) {
     lastTop = top
     lastDist = dist
     lastMaxTop = maxTop
+    lastPhysicalMaxTop = physicalMaxTop
     lastShifted = shifted
   }
   if (
@@ -211,23 +229,26 @@ function onScroll() {
     following &&
     isBouncingBottom(el)
   ) {
-    bottomBounceOrigin = Math.min(lastMaxTop, maxTop)
+    bottomBounceOrigin = Math.min(lastPhysicalMaxTop, physicalMaxTop)
     touch.whenSettled(finishBottomBounce)
   }
   atBottom.value = near
-  if (!isTop(el)) {
+  if (!isNearTop(el)) {
     atTop = false
     setTopAnchor(el, undefined)
-  } else if (!atTop) touch.whenSettled(reachTop)
+  } else if (!atTop && (movedUp || touchDirection === 'up')) {
+    reachTop()
+  }
 }
 
-// Earlier messages loaded on top keep what is in view where it was. On iOS
-// the top is reached while the content still bounces; a position written
-// then is dropped, so `topReached` waits until the scroll is over.
+// Preload earlier messages as soon as upward scrolling enters `topThreshold`,
+// without waiting to hit 0px and settle. Earlier messages keep what is in
+// view in place (via `DouVirtualList` with `items`, or `topAnchor` in plain mode).
 function reachTop() {
   const el = viewportRef.value
-  if (!el || atTop || !isTop(el)) return
+  if (!el || atTop || !isNearTop(el)) return
   atTop = true
+  topFirstKey = firstItemKeyOf()
   // the virtual list keeps its own first item in place
   if (!props.items) setTopAnchor(el, anchorOf())
   emit('topReached')
@@ -258,8 +279,8 @@ function keepTopAnchor() {
   if (Math.abs(shift) < 1) return
   topAnchor.y = y
   const el = viewportRef.value
-  // a move iOS drops during a touch scroll is made once it is over
-  if (el) touch.shiftScroll(el, shift)
+  if (el) touch.shiftScroll(el, shift, content)
+  if (atTop && content.firstElementChild !== topAnchor.node) atTop = false
 }
 
 function findTouch(touches: TouchList | undefined, id: number | undefined): Touch | undefined {
@@ -346,6 +367,7 @@ function onTouchMove(event: TouchEvent) {
     following = false
     pendingFollow = false
     clearBottomBounce()
+    if (el && !atTop && isNearTop(el)) reachTop()
     return
   }
 
@@ -388,7 +410,7 @@ function onTouchEnd(event: TouchEvent) {
   const bouncing = !!el && following && isBouncingBottom(el)
   resetTouchTracking()
   if (bouncing) {
-    bottomBounceOrigin = Math.min(lastMaxTop, maxTopOf(el))
+    bottomBounceOrigin = Math.min(lastPhysicalMaxTop, physicalMaxTopOf(el))
     touch.whenSettled(finishBottomBounce)
   } else if (pendingFollow && following) {
     flushPendingFollow()
@@ -401,6 +423,8 @@ function onWheel(event: WheelEvent) {
     following = false
     pendingFollow = false
     clearBottomBounce()
+    const el = viewportRef.value
+    if (el && !atTop && isNearTop(el)) reachTop()
   } else if (event.deltaY > 0) {
     const el = viewportRef.value
     if (el && distanceToBottom(el) <= 1) following = true
@@ -413,10 +437,14 @@ function scrollToBottom(behavior: ScrollBehavior = reducedMotion.value ? 'auto' 
   resetTouchTracking()
   clearBottomBounce()
   pendingFollow = false
-  touch.clearShift(el)
+  touch.absorbShift(el)
   following = true
-  el.scrollTo?.({ top: el.scrollHeight, behavior })
-  if (!el.scrollTo) el.scrollTop = el.scrollHeight
+  if (props.items && listRef.value?.scrollTo && behavior !== 'smooth') {
+    listRef.value.scrollTo(el.scrollHeight)
+  } else {
+    el.scrollTo?.({ top: el.scrollHeight, behavior })
+    if (!el.scrollTo) el.scrollTop = el.scrollHeight
+  }
   syncPosition(el)
 }
 
@@ -450,7 +478,7 @@ function follow() {
     atBottom.value = distanceToBottom(el) <= props.threshold
     if (!touchingViewport) {
       if (bottomBounceOrigin === undefined && isBouncingBottom(el)) {
-        bottomBounceOrigin = Math.min(lastMaxTop, maxTopOf(el))
+        bottomBounceOrigin = Math.min(lastPhysicalMaxTop, physicalMaxTopOf(el))
       }
       touch.whenSettled(finishBottomBounce)
     }
@@ -458,8 +486,12 @@ function follow() {
   }
   pendingFollow = false
   clearBottomBounce()
-  touch.clearShift(el)
-  el.scrollTop = el.scrollHeight
+  touch.absorbShift(el)
+  if (props.items && listRef.value?.scrollTo) {
+    listRef.value.scrollTo(el.scrollHeight)
+  } else {
+    el.scrollTop = el.scrollHeight
+  }
   syncPosition(el)
   lastObservedScrollHeight = el.scrollHeight
   lastObservedClientHeight = el.clientHeight
@@ -526,6 +558,13 @@ function observeContent() {
 }
 watch(() => props.items?.length, observeContent, { flush: 'post' })
 watch(
+  () => firstItemKeyOf(),
+  (next) => {
+    if (atTop && next !== undefined && next !== topFirstKey) atTop = false
+  },
+  { flush: 'post' },
+)
+watch(
   () => props.bottomInset,
   () => void nextTick(follow),
 )
@@ -542,12 +581,12 @@ function scrollToMessage(
     const el = viewportRef.value
     const node = elementOf(target)
     if (!el || !node || !el.contains(node)) return
-    const pending = touch.pendingShift(el)
+    // Absorb any deferred positive shift before measuring geometry so
+    // `getBoundingClientRect()` and `el.scrollTop` share the same frame.
+    touch.absorbShift(el)
     const box = el.getBoundingClientRect()
     const item = node.getBoundingClientRect()
-    // Content is visually shifted by `translateY(-pending)` while a dropped
-    // touch shift is pending, so add `pending` back to recover layout offset.
-    const top = item.top - box.top + el.scrollTop + pending
+    const top = item.top - box.top + el.scrollTop
     const bottomInset = Number.parseFloat(getComputedStyle(el).scrollPaddingBlockEnd) || 0
     const visibleHeight = Math.max(0, el.clientHeight - bottomInset)
     const offsets = { start: top, end: top + item.height - visibleHeight }
@@ -560,13 +599,17 @@ function scrollToMessage(
           ? offsets.start
           : item.bottom > box.bottom - bottomInset
             ? offsets.end
-            : el.scrollTop + pending
+            : el.scrollTop
     // the reader asked to look elsewhere: new content must not pull them away
     following = false
     pendingFollow = false
     clearBottomBounce()
-    touch.clearShift(el)
-    el.scrollTop = Math.max(0, to)
+    const targetTop = Math.max(0, to)
+    if (props.items && listRef.value?.scrollTo) {
+      listRef.value.scrollTo(targetTop)
+    } else {
+      el.scrollTop = targetTop
+    }
     syncPosition(el)
     return
   }
@@ -644,7 +687,7 @@ defineExpose<ChatListExpose>({
       @touchend.passive="onTouchEnd"
       @touchcancel.passive="onTouchEnd"
     >
-      <div ref="content" :class="ns.e('content')" :style="plainContentStyle"><slot /></div>
+      <div ref="content" :class="ns.e('content')"><slot /></div>
     </div>
     <Transition name="dou-chat-list-button">
       <div v-if="showScrollButton && !atBottom" :class="ns.e('scroll')">

@@ -1,6 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
 import { createOffsets } from '../components/virtual-list/virtual-list'
+import { scrollPositionOf } from '../utils/scroll'
 import { shouldVirtualize } from '../utils/virtual'
+import { useTouchScroll } from './use-touch-scroll'
 
 export interface UseGroupedWindowOptions {
   /** The element that scrolls. */
@@ -37,9 +39,11 @@ export const GROUP_START = 'data-dou-group-start'
  */
 export function useGroupedWindow(options: UseGroupedWindowOptions) {
   const overscan = options.overscan ?? 4
+  const touch = useTouchScroll()
   const scrollTop = ref(0)
   const viewport = ref(0)
   const measuredStarts = ref<number[]>([])
+  const pendingOffset = computed(() => touch.pendingShift(options.container()))
 
   const total = computed(() => options.sizes().reduce((sum, count) => sum + count, 0))
   const enabled = computed(() => shouldVirtualize(options.virtual(), total.value))
@@ -78,7 +82,8 @@ export function useGroupedWindow(options: UseGroupedWindowOptions) {
     const el = options.container()
     if (!el || !enabled.value) return
     viewport.value = el.clientHeight
-    const base = el.getBoundingClientRect().top - el.scrollTop
+    const pending = touch.pendingShift(el)
+    const base = el.getBoundingClientRect().top - el.scrollTop - pending
     const markers = el.querySelectorAll(`[${GROUP_START}]`)
     const next = Array.from(markers, (marker) =>
       Math.round(marker.getBoundingClientRect().top - base),
@@ -91,14 +96,24 @@ export function useGroupedWindow(options: UseGroupedWindowOptions) {
 
   function onScroll() {
     const el = options.container()
-    if (el && enabled.value) scrollTop.value = el.scrollTop
+    if (el && enabled.value)
+      scrollTop.value = Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el))
   }
+
+  watch(
+    pendingOffset,
+    (next, prev) => {
+      if (prev > 0 && next === 0 && options.container()?.isConnected) onScroll()
+    },
+    { flush: 'sync' },
+  )
 
   /** Scroll as little as needed to show an item, whether or not it is rendered. */
   function scrollToItem(group: number, index: number) {
     const el = options.container()
     const offset = offsets.value[group]
     if (!el || !offset) return
+    touch.absorbShift(el)
     const top = starts.value[group]! + offset.start(index)
     const bottom = starts.value[group]! + offset.start(index + 1)
     let target = el.scrollTop
@@ -140,11 +155,12 @@ export function useGroupedWindow(options: UseGroupedWindowOptions) {
   onBeforeUnmount(() => {
     observed?.removeEventListener('scroll', onScroll)
     observer?.disconnect()
+    touch.clearShift(observed)
   })
 
   /** Where an item starts in the scrolled content. */
   const startOf = (group: number, index: number) =>
     (starts.value[group] ?? 0) + (offsets.value[group]?.start(index) ?? 0)
 
-  return { enabled, windows, scrollToItem, measure, startOf }
+  return { enabled, windows, scrollToItem, measure, syncScroll: onScroll, startOf }
 }

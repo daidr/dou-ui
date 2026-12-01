@@ -13,6 +13,11 @@ export interface UseMeasuredSizesOptions<K> {
   /** The element that scrolls, kept steady while items above the view change height. */
   container: () => HTMLElement | null | undefined
   /**
+   * The content element inside `container` whose `margin-top` carries deferred
+   * positive touch shifts on iOS. Defaults to `container.firstElementChild`.
+   */
+  content?: () => HTMLElement | null | undefined
+  /**
    * Where an item starts in the scrolled content, when items don't simply
    * follow each other from the top, e.g. under group labels. Defaults to
    * the sum of the sizes before it.
@@ -27,8 +32,9 @@ export interface UseMeasuredSizesOptions<K> {
  *
  * Unmeasured items count at their estimate. Rendered items are watched for
  * size changes; when one above the top of the view changes, the scroll
- * position moves by the same amount, so what the reader sees stays put;
- * a move iOS drops during a touch scroll is made once the scroll is over.
+ * position moves by the same amount, so what the reader sees stays put. On
+ * iOS hosts with native `scrollend` support, positive growth during touch or
+ * momentum scrolling is deferred via negative `margin-top` and absorbed atomically.
  */
 export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   const known = new Map<K, number>()
@@ -83,7 +89,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     if (!changed) return
     version.value++
     if (el && Math.abs(shift) >= 0.5) {
-      touch.shiftScroll(el, shift)
+      touch.shiftScroll(el, shift, options.content ? options.content() : undefined)
       options.onShift?.(shift, el)
     }
   }

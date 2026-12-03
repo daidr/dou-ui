@@ -341,6 +341,111 @@ describe('edge types through points', () => {
     const route = bezierEdge.route(source, target, through)
     expect(route.path).toContain('L100 200')
   })
+
+  it('keeps side ports smooth into a vertical outer lane and avoids zigzag elbows', () => {
+    const sideSource = { x: 160, y: 320, side: 'right' as const }
+    const sideTarget = { x: 160, y: 40, side: 'right' as const }
+    const verticalLane = {
+      ...edge('back', 'c', 'a'),
+      points: [
+        { x: 240, y: 220 },
+        { x: 240, y: 140 },
+      ],
+    }
+
+    const curve = bezierEdge.route(sideSource, sideTarget, verticalLane)
+    // Middle vertical run collapses into a straight line segment rather than curving sideways.
+    expect(curve.path).toContain('L240 140')
+    // Entry into (240, 220) has vertical tangent (c2.x === 240, c2.y > 220);
+    // exit from (240, 140) has vertical tangent (c1.x === 240, c1.y < 140).
+    expect(curve.path).toBe('M160 320C200 320 240 270 240 220L240 140C240 90 200 40 160 40')
+    expect(curve.label).toEqual({ x: 240, y: 180 })
+
+    // Elbow reaches the outer lane horizontally and turns vertically once at each end (2 corners).
+    const elbow = stepEdge.route(sideSource, sideTarget, verticalLane)
+    expect(elbow.path.match(/Q/g)).toHaveLength(2)
+    expect(elbow.path).toBe('M160 320L234 320Q240 320 240 314L240 46Q240 40 234 40L160 40')
+    expect(elbow.label).toEqual({ x: 240, y: 180 })
+
+    // Slight x offset along a vertical detour stays vertical rather than twisting into a horizontal S-curve.
+    const slightOffset = {
+      ...verticalLane,
+      points: [
+        { x: 240, y: 220 },
+        { x: 242, y: 140 },
+      ],
+    }
+    const offsetCurve = bezierEdge.route(sideSource, sideTarget, slightOffset)
+    expect(offsetCurve.path).toContain('C240 180 242 180 242 140')
+  })
+
+  it('keeps top/bottom ports smooth into a horizontal outer lane and centres labels on the main run', () => {
+    const topSource = { x: 1083, y: 181.5, side: 'top' as const }
+    const topTarget = { x: 403, y: 96, side: 'top' as const }
+    const detour = {
+      ...edge('back', 'reset', 'waiting'),
+      points: [
+        { x: 941, y: 152 },
+        { x: 886, y: 40 },
+        { x: 642, y: 40 },
+      ],
+    }
+
+    const curve = bezierEdge.route(topSource, topTarget, detour)
+    expect(curve.path).toContain('L642 40')
+    // Label sits at the midpoint of the horizontal outer lane rather than being pulled toward the exit bypass.
+    expect(curve.label).toEqual({ x: 764, y: 40 })
+
+    const elbow = stepEdge.route(topSource, topTarget, detour)
+    expect(elbow.label).toEqual({ x: 764, y: 40 })
+    // Enters target straight down from y=40 without extra horizontal zigzags.
+    expect(elbow.path).toContain('L409 40Q403 40 403 46L403 96')
+  })
+
+  it('respects port exit and entry sides in stepThrough even when a waypoint aligns with the port', () => {
+    const aligned = {
+      ...edge('e', 'a', 'b'),
+      points: [
+        { x: 160, y: 220 },
+        { x: 160, y: 140 },
+      ],
+    }
+    const route = stepEdge.route(
+      { x: 160, y: 320, side: 'right' },
+      { x: 160, y: 40, side: 'right' },
+      aligned,
+    )
+    const pts = points(route.path)
+    // Leaves to the right (x > 160) and returns from the right (x > 160).
+    expect(pts[1]!.x).toBeGreaterThan(160)
+    expect(pts[pts.length - 2]!.x).toBeGreaterThan(160)
+  })
+})
+
+describe('tidy back edges on fixed ports', () => {
+  it('routes nested back edges around the outside of fixed-port nodes in staggered lanes', async () => {
+    const initial: FlowDocument = {
+      version: 1,
+      nodes: [node('a'), node('b', 0, 120), node('c', 0, 240)],
+      edges: [
+        edge('ab', 'a', 'b'),
+        edge('bc', 'b', 'c'),
+        edge('ca', 'c', 'a'),
+        edge('ba', 'b', 'a'),
+      ],
+    }
+    const { editor, doc } = setup(initial)
+    await ticks()
+    editor.tidy()
+    await ticks()
+    const b = doc.value.nodes.find((n) => n.id === 'b')!
+    const ba = doc.value.edges.find((e) => e.id === 'ba')!
+    const ca = doc.value.edges.find((e) => e.id === 'ca')!
+    expect(ba.points?.length).toBe(2)
+    expect(ca.points?.length).toBe(2)
+    expect(ba.points![0]!.x).toBeGreaterThan(b.x + (b.width ?? 160))
+    expect(ca.points![0]!.x).toBeGreaterThan(ba.points![0]!.x)
+  })
 })
 
 // 2000 nodes in a column, each edge with two points: moving every node in

@@ -46,6 +46,17 @@ const direction: Record<PortSide, Point> = {
   bottom: { x: 0, y: 1 },
 }
 
+const opposite: Record<PortSide, PortSide> = {
+  left: 'right',
+  right: 'left',
+  top: 'bottom',
+  bottom: 'top',
+}
+
+/** How far a step edge runs out of a port before its first turn. */
+const STUB = 20
+const RADIUS = 6
+
 const round = (value: number) => Math.round(value * 100) / 100
 const fmt = (p: Point) => `${round(p.x)} ${round(p.y)}`
 const isVertical = (side: PortSide) => side === 'top' || side === 'bottom'
@@ -73,8 +84,43 @@ export function bezierPath(from: Point, fromSide: PortSide, to: Point, toSide: P
   return `M${fmt(from)}C${fmt(c1)} ${fmt(c2)} ${fmt(to)}`
 }
 
-/** The point halfway along a run of points: a middle one, or between the two middle ones. */
+/**
+ * The point halfway along a run of points: the midpoint of the longest
+ * axis-aligned straight run when there is one, otherwise a middle point or
+ * the midpoint between the two middle ones.
+ */
 function middle(points: Point[]): Point {
+  let bestLen = 0
+  let bestMid: Point | null = null
+  for (let i = 0; i < points.length - 1;) {
+    const start = points[i]!
+    const next = points[i + 1]!
+    const dx = Math.abs(next.x - start.x)
+    const dy = Math.abs(next.y - start.y)
+    if ((dx < 0.5 && dy < 0.5) || (dx >= 0.5 && dy >= 0.5)) {
+      i++
+      continue
+    }
+    const vert = dx < 0.5
+    const sign = vert ? Math.sign(next.y - start.y) : Math.sign(next.x - start.x)
+    let end = i + 1
+    while (end < points.length - 1) {
+      const a = points[end]!
+      const b = points[end + 1]!
+      const aligned = vert ? Math.abs(b.x - a.x) < 0.5 : Math.abs(b.y - a.y) < 0.5
+      const step = vert ? b.y - a.y : b.x - a.x
+      if (!aligned || (Math.abs(step) >= 0.5 && Math.sign(step) !== sign)) break
+      end++
+    }
+    const finish = points[end]!
+    const len = Math.hypot(finish.x - start.x, finish.y - start.y)
+    if (len > bestLen) {
+      bestLen = len
+      bestMid = { x: (start.x + finish.x) / 2, y: (start.y + finish.y) / 2 }
+    }
+    i = end
+  }
+  if (bestMid) return bestMid
   const a = points[Math.floor((points.length - 1) / 2)]!
   const b = points[Math.ceil((points.length - 1) / 2)]!
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
@@ -82,37 +128,103 @@ function middle(points: Point[]): Point {
 
 /**
  * The side a run between two points leaves the first by and the side it
- * enters the second by, along the axis the flow runs in: the one the
- * source's port faces.
+ * enters the second by, along the chosen axis.
  */
 function sides(a: Point, b: Point, vertical: boolean): [PortSide, PortSide] {
   if (vertical) return b.y >= a.y ? ['bottom', 'top'] : ['top', 'bottom']
   return b.x >= a.x ? ['right', 'left'] : ['left', 'right']
 }
 
+function isStepVertical(a: Point, b: Point, fallback: boolean) {
+  const dx = Math.abs(b.x - a.x)
+  const dy = Math.abs(b.y - a.y)
+  if (dx < 0.5 && dy < 0.5) return fallback
+  return dy >= dx
+}
+
+/** Drops consecutive near-duplicate waypoints while keeping at least the first. */
+function cleanWaypoints(points: Point[]): Point[] {
+  const out: Point[] = []
+  for (const p of points) {
+    const last = out[out.length - 1]
+    if (last && Math.abs(last.x - p.x) < 0.5 && Math.abs(last.y - p.y) < 0.5) continue
+    out.push(p)
+  }
+  return out.length ? out : [points[0]!]
+}
+
+interface ThroughSegment {
+  from: Point
+  to: Point
+  out: PortSide
+  into: PortSide
+  straight: boolean
+}
+
+/**
+ * Resolves the leave/enter sides of each segment through `points`:
+ * intermediate runs follow their own dominant displacement axis (with
+ * non-straight runs matching adjacent straight runs for G1 continuity),
+ * while the first segment leaves by `source.side` and the last enters
+ * by `target.side`.
+ */
+function throughSegments(source: EdgeAnchor, target: EdgeAnchor, raw: Point[]): ThroughSegment[] {
+  const points = cleanWaypoints(raw)
+  const fallback = isVertical(source.side)
+  if (points.length === 1) {
+    const v = isStepVertical(source, target, fallback)
+    const [passOut, passInto] = sides(source, target, v)
+    return [
+      { from: source, to: points[0]!, out: source.side, into: passInto, straight: false },
+      { from: points[0]!, to: target, out: passOut, into: target.side, straight: false },
+    ]
+  }
+  const all: Point[] = [source, ...points, target]
+  const segs: ThroughSegment[] = []
+  for (let i = 1; i < all.length; i++) {
+    const from = all[i - 1]!
+    const to = all[i]!
+    const v = isStepVertical(from, to, fallback)
+    const [out, into] = sides(from, to, v)
+    const middleSeg = i > 1 && i < all.length - 1
+    const straight =
+      middleSeg && (v ? Math.abs(from.x - to.x) < 0.5 : Math.abs(from.y - to.y) < 0.5)
+    segs.push({ from, to, out, into, straight })
+  }
+  for (let i = 1; i < segs.length - 1; i++) {
+    const seg = segs[i]!
+    if (seg.straight) continue
+    if (i > 1 && segs[i - 1]!.straight) seg.out = opposite[segs[i - 1]!.into]
+    if (i < segs.length - 2 && segs[i + 1]!.straight) seg.into = opposite[segs[i + 1]!.out]
+  }
+  segs[0]!.out = source.side
+  segs[0]!.into = opposite[segs[1]!.out]
+  const last = segs.length - 1
+  segs[last]!.out = opposite[segs[last - 1]!.into]
+  segs[last]!.into = target.side
+  return segs
+}
+
 /**
  * A curve through the points an edge runs through, as tidying lays them:
- * straight along a rank, curving across the gaps between ranks.
+ * straight along axis-aligned waypoint runs, smoothly curving into and out
+ * of ports and across gaps.
  */
 function bezierThrough(source: EdgeAnchor, target: EdgeAnchor, points: Point[]): EdgeRoute {
-  const vertical = isVertical(source.side)
-  const all: EdgeAnchor[] = [source, ...points.map((p) => ({ ...p, side: source.side })), target]
+  const segs = throughSegments(source, target, points)
   let path = `M${fmt(source)}`
-  for (let i = 1; i < all.length; i++) {
-    const a = all[i - 1]!
-    const b = all[i]!
-    const level = vertical ? Math.abs(a.x - b.x) < 0.5 : Math.abs(a.y - b.y) < 0.5
-    if (level && i > 1 && i < all.length - 1) {
-      path += `L${fmt(b)}`
+  for (const seg of segs) {
+    if (seg.straight) {
+      path += `L${fmt(seg.to)}`
       continue
     }
-    const [out, into] = sides(a, b, vertical)
+    const min = seg.out === seg.into ? STUB * 2 : 0
     const [c1, c2] = bezierControls(
-      { ...a, side: i === 1 ? source.side : out },
-      { ...b, side: i === all.length - 1 ? target.side : into },
-      0,
+      { ...seg.from, side: seg.out },
+      { ...seg.to, side: seg.into },
+      min,
     )
-    path += `C${fmt(c1)} ${fmt(c2)} ${fmt(b)}`
+    path += `C${fmt(c1)} ${fmt(c2)} ${fmt(seg.to)}`
   }
   return { path, label: middle(points) }
 }
@@ -147,10 +259,6 @@ export const straightEdge = defineEdgeType({
           label: { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 },
         },
 })
-
-/** How far a step edge runs out of a port before its first turn. */
-const STUB = 20
-const RADIUS = 6
 
 /** A polyline with its corners rounded. */
 function rounded(points: Point[], radius = RADIUS) {
@@ -254,22 +362,74 @@ export const stepEdge = defineEdgeType<StepData>({
 })
 
 /**
- * Right angles through the points an edge runs through: along each rank,
- * across each gap between ranks halfway through it.
+ * Right angles through the points an edge runs through: along each waypoint
+ * run, stepping halfway across parallel gaps and making a single turn into
+ * or out of a perpendicular outer lane.
  */
 function stepThrough(source: EdgeAnchor, target: EdgeAnchor, points: Point[]): EdgeRoute {
-  const vertical = isVertical(source.side)
-  const all = [source, ...points, target]
+  const segs = throughSegments(source, target, points)
   const out: Point[] = [source]
-  for (let i = 1; i < all.length; i++) {
-    const a = all[i - 1]!
-    const b = all[i]!
-    if (vertical) {
-      const y = (a.y + b.y) / 2
-      out.push({ x: a.x, y }, { x: b.x, y }, b)
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!
+    const { from: a, to: b } = seg
+    if (seg.straight) {
+      out.push(b)
+      continue
+    }
+    const aVert = isVertical(seg.out)
+    const bVert = isVertical(seg.into)
+    if (aVert === bVert) {
+      if (seg.out === seg.into) {
+        if (aVert) {
+          const y = seg.out === 'bottom' ? Math.max(a.y, b.y) + STUB : Math.min(a.y, b.y) - STUB
+          out.push({ x: a.x, y }, { x: b.x, y }, b)
+        } else {
+          const x = seg.out === 'right' ? Math.max(a.x, b.x) + STUB : Math.min(a.x, b.x) - STUB
+          out.push({ x, y: a.y }, { x, y: b.y }, b)
+        }
+      } else if (aVert) {
+        const y = (a.y + b.y) / 2
+        out.push({ x: a.x, y }, { x: b.x, y }, b)
+      } else {
+        const x = (a.x + b.x) / 2
+        out.push({ x, y: a.y }, { x, y: b.y }, b)
+      }
     } else {
-      const x = (a.x + b.x) / 2
-      out.push({ x, y: a.y }, { x, y: b.y }, b)
+      const corner = aVert ? { x: a.x, y: b.y } : { x: b.x, y: a.y }
+      const da = direction[seg.out]
+      const db = direction[seg.into]
+      const forwardA = (corner.x - a.x) * da.x + (corner.y - a.y) * da.y
+      const forwardB = (corner.x - b.x) * db.x + (corner.y - b.y) * db.y
+      const needA = i === 0 && forwardA < 0.5
+      const needB = i === segs.length - 1 && forwardB < 0.5
+      if (!needA && !needB) {
+        out.push(corner, b)
+      } else {
+        const a1 = needA ? { x: a.x + da.x * STUB, y: a.y + da.y * STUB } : a
+        const b1 = needB ? { x: b.x + db.x * STUB, y: b.y + db.y * STUB } : b
+        if (needA) out.push(a1)
+        if (needA && !needB) {
+          if (aVert) {
+            const mx = (a1.x + b.x) / 2
+            out.push({ x: mx, y: a1.y }, { x: mx, y: b.y })
+          } else {
+            const my = (a1.y + b.y) / 2
+            out.push({ x: a1.x, y: my }, { x: b.x, y: my })
+          }
+        } else if (!needA && needB) {
+          if (aVert) {
+            const my = (a.y + b1.y) / 2
+            out.push({ x: a.x, y: my }, { x: b1.x, y: my })
+          } else {
+            const mx = (a.x + b1.x) / 2
+            out.push({ x: mx, y: a.y }, { x: mx, y: b1.y })
+          }
+        } else {
+          out.push(aVert ? { x: b1.x, y: a1.y } : { x: a1.x, y: b1.y })
+        }
+        if (needB) out.push(b1)
+        out.push(b)
+      }
     }
   }
   return { path: rounded(out), label: middle(points) }

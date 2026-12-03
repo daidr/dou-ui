@@ -726,6 +726,109 @@ describe('layoutGraph', () => {
     expect(centre(centred, 'c')).not.toBe(centre(centred, 'b'))
   })
 
+  it('routes back edges around the outside of intermediate ranks and staggers shared lanes', () => {
+    const layout = layoutGraph(
+      [
+        { id: 'a', width: 160, height: 80 },
+        { id: 'b', width: 280, height: 80 },
+        { id: 'c', width: 160, height: 80 },
+      ],
+      [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c' },
+        { from: 'c', to: 'a' },
+        { from: 'b', to: 'a' },
+      ],
+      { direction: 'vertical', rankGap: 56, laneGap: 40, equalWidth: false, grid: 8 },
+    )
+    expect(layout.dropped).toEqual([
+      { from: 'c', to: 'a' },
+      { from: 'b', to: 'a' },
+    ])
+    const b = layout.nodes.get('b')!
+    const ba = layout.edges.find((e) => e.from === 'b' && e.to === 'a')!
+    const ca = layout.edges.find((e) => e.from === 'c' && e.to === 'a')!
+    expect(ba.back).toBe('end')
+    expect(ca.back).toBe('end')
+    // Both clear the wide middle node on the right, with the longer back edge further out.
+    expect(ba.points).toHaveLength(2)
+    expect(ca.points).toHaveLength(2)
+    expect(ba.points[0]!.x).toBeGreaterThanOrEqual(b.x + b.width + 40)
+    expect(ca.points[0]!.x).toBeGreaterThanOrEqual(ba.points[0]!.x + 32)
+    expect(ca.points[0]!.x).toBe(ca.points[1]!.x)
+    expect(ca.points[0]!.y).toBe(b.y + b.height)
+    expect(ca.points[1]!.y).toBe(b.y)
+  })
+
+  it('staggers three overlapping horizontal back edges into concentric lanes', () => {
+    const layout = layoutGraph(
+      ['a', 'b', 'c', 'd'].map((id) => ({ id, width: 160, height: 80 })),
+      [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c' },
+        { from: 'c', to: 'd' },
+        { from: 'd', to: 'a' },
+        { from: 'c', to: 'a' },
+        { from: 'b', to: 'a' },
+      ],
+      { direction: 'horizontal', rankGap: 80, laneGap: 40, equalWidth: false, grid: 8 },
+    )
+    const laneY = (from: string) =>
+      layout.edges.find((e) => e.from === from && e.to === 'a')!.points[0]!.y
+    expect(laneY('b')).toBeGreaterThanOrEqual(80 + 40)
+    expect(laneY('c')).toBeGreaterThanOrEqual(laneY('b') + 32)
+    expect(laneY('d')).toBeGreaterThanOrEqual(laneY('c') + 32)
+  })
+
+  it('routes the 7-node state machine back edge clear of both quiet and same-rank sibling atomic', () => {
+    const layout = layoutGraph(
+      [
+        { id: 'ready', width: 164, height: 90 },
+        { id: 'waiting', width: 258, height: 110 },
+        { id: 'now', width: 230, height: 131 },
+        { id: 'quiet', width: 244, height: 110 },
+        { id: 'atomic', width: 256, height: 110 },
+        { id: 'reset', width: 174, height: 131 },
+        { id: 'done', width: 216, height: 90 },
+      ],
+      [
+        { from: 'ready', to: 'waiting' },
+        { from: 'ready', to: 'now' },
+        { from: 'waiting', to: 'quiet' },
+        { from: 'quiet', to: 'atomic' },
+        { from: 'quiet', to: 'reset' },
+        { from: 'atomic', to: 'done' },
+        { from: 'now', to: 'done' },
+        { from: 'reset', to: 'waiting' },
+      ],
+      {
+        direction: 'horizontal',
+        rankGap: 110,
+        laneGap: 40,
+        equalWidth: false,
+        grid: 8,
+        straightChains: true,
+      },
+    )
+    expect(layout.dropped).toEqual([{ from: 'reset', to: 'waiting' }])
+    const back = layout.edges.find((e) => e.from === 'reset' && e.to === 'waiting')!
+    const quiet = layout.nodes.get('quiet')!
+    const atomic = layout.nodes.get('atomic')!
+    const reset = layout.nodes.get('reset')!
+    expect(back.back).toBe('start')
+    // Exit bypass point clears atomic on its left/bottom, then horizontal lane runs clear above quiet.
+    expect(back.points).toHaveLength(3)
+    const [exitPt, laneStart, laneEnd] = back.points
+    expect(exitPt!.x).toBeGreaterThan(quiet.x + quiet.width)
+    expect(exitPt!.x).toBeLessThan(atomic.x)
+    expect(exitPt!.y).toBeGreaterThan(atomic.y + atomic.height)
+    expect(exitPt!.y).toBeLessThan(reset.y)
+    expect(laneStart!.y).toBe(laneEnd!.y)
+    expect(laneStart!.y).toBeLessThanOrEqual(quiet.y - 40)
+    expect(laneStart!.x).toBe(quiet.x + quiet.width)
+    expect(laneEnd!.x).toBe(quiet.x)
+  })
+
   it('handles an empty graph', () => {
     const layout = layoutGraph([], [], options)
     expect(layout.width).toBe(0)

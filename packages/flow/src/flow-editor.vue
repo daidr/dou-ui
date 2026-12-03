@@ -935,7 +935,14 @@ const FIT_PADDING = 40
  */
 function fit(ids?: string[], animate = true, floor = 0) {
   const nodes = ids ? ids.map((id) => nodeById.value.get(id)!).filter(Boolean) : doc.value.nodes
-  const bounds = boundsOf(nodes.map(rectOf))
+  const included = ids ? new Set(nodes.map((n) => n.id)) : null
+  const boxes = nodes.map(rectOf)
+  for (const edge of doc.value.edges) {
+    if (!edge.points?.length) continue
+    if (included && (!included.has(edge.source.node) || !included.has(edge.target.node))) continue
+    for (const p of edge.points) boxes.push({ x: p.x - 16, y: p.y - 16, width: 32, height: 32 })
+  }
+  const bounds = boundsOf(boxes)
   if (bounds) fitRect(bounds, animate, floor)
 }
 
@@ -1051,6 +1058,14 @@ function anchorFor(end: FlowEndpoint, kind: 'input' | 'output', side: PortSide) 
   if (spec.ports !== 'sides' || spec.rotation?.(node)) return undefined
   const port = portsOf(spec, node).find((p) => p.kind === kind && portSide(p) === side)
   return port && port.id !== end.port ? { ...end, port: port.id } : undefined
+}
+
+function endSide(end: FlowEndpoint, role: 'source' | 'target'): PortSide {
+  const port = portSpec(end)
+  if (port) return portSide(port)
+  const at = end.port ? metrics.get(end.node)?.ports.get(end.port) : undefined
+  if (at) return at.side
+  return role === 'source' ? 'right' : 'left'
 }
 
 /**
@@ -1179,35 +1194,10 @@ function tidy(ids?: string[]) {
     from.set(note.id, { x: note.x, y: note.y })
     moved.set(note.id, { x: note.x + to.x - host.x, y: note.y + to.y - host.y })
   }
-  // Edges spanning several ranks run between the nodes in their way.
-  const through = new Map(layout.edges.map((e) => [`${e.from}\u0000${e.to}`, e.points]))
-  const locked = new Set(nodes.filter((node) => node.locked).map((node) => node.id))
-  const routes = new Map<string, Point[] | undefined>()
-  // Several long edges between the same two nodes, e.g. from different ports, run side by side.
-  const pairs = new Map<string, FlowEdge[]>()
-  for (const edge of doc.value.edges) {
-    const a = edge.source.node
-    const b = edge.target.node
-    if (!blocks.has(a) || !blocks.has(b)) continue
-    const key = `${a}\u0000${b}`
-    pairs.set(key, [...(pairs.get(key) ?? []), edge])
-  }
-  for (const [key, group] of pairs) {
-    const [a, b] = key.split('\u0000') as [string, string]
-    const points = locked.has(a) || locked.has(b) ? undefined : through.get(key)
-    group.forEach((edge, i) => {
-      const off = (i - (group.length - 1) / 2) * (props.grid || 8)
-      const next = points?.length
-        ? points.map((p) => ({
-            x: origin.x + snap(p.x) + (vertical ? off : 0),
-            y: origin.y + snap(p.y) + (vertical ? 0 : off),
-          }))
-        : undefined
-      routes.set(edge.id, next)
-    })
-  }
   // Edges between side ports move onto the sides that face each other along
   // the flow, so they don't leave a node by one side only to turn back.
+  const placedEdgeByKey = new Map(layout.edges.map((e) => [`${e.from}\u0000${e.to}`, e]))
+  const locked = new Set(nodes.filter((node) => node.locked).map((node) => node.id))
   const rankOf = new Map(layout.ranks.flatMap((rank, i) => rank.map((id) => [id, i] as const)))
   const centre = (id: string) => {
     const rect = rectOf(nodeById.value.get(id)!)
@@ -1226,6 +1216,8 @@ function tidy(ids?: string[]) {
     const b = blockOf(edge.target.node)
     if (a && b) joined.add(`${a}\u0000${b}`)
   }
+  const backOuterSide = (side: 'start' | 'end'): PortSide =>
+    vertical ? (side === 'end' ? 'right' : 'left') : side === 'end' ? 'bottom' : 'top'
   // The middle of the layout across the flow: edges back go round the nearer outside.
   const middle = (vertical ? origin.x + layout.width / 2 : origin.y + layout.height / 2) - 0.5
   for (const edge of doc.value.edges) {
@@ -1259,17 +1251,177 @@ function tidy(ids?: string[]) {
     // way: both ends on the same outer side, so it goes round the outside
     // rather than through the nodes in between.
     const round = along < 0 && (along < -1 || joined.has(`${b}\u0000${a}`))
-    const outer: PortSide = vertical
-      ? (s.x + t.x) / 2 >= middle
-        ? 'right'
-        : 'left'
-      : (s.y + t.y) / 2 >= middle
-        ? 'bottom'
-        : 'top'
+    const routed = ranked ? placedEdgeByKey.get(`${a}\u0000${b}`) : undefined
+    const outer: PortSide = routed?.back
+      ? backOuterSide(routed.back)
+      : vertical
+        ? (s.x + t.x) / 2 >= middle
+          ? 'right'
+          : 'left'
+        : (s.y + t.y) / 2 >= middle
+          ? 'bottom'
+          : 'top'
     const source = anchorFor(edge.source, 'output', round ? outer : out)
     const target = anchorFor(edge.target, 'input', round ? outer : OPPOSITE[out])
     if (source || target)
       ends.set(edge.id, { source: source ?? edge.source, target: target ?? edge.target })
+  }
+  // Edges spanning several ranks run between the nodes in their way, and back
+  // edges follow the outer detour lanes laid out for them.
+  const rankBounds = layout.ranks.map((rankIds) => {
+    let alongMin = Infinity
+    let alongMax = -Infinity
+    let acrossMin = Infinity
+    let acrossMax = -Infinity
+    for (const id of rankIds) {
+      const p = layout.nodes.get(id)
+      if (!p) continue
+      const a0 = vertical ? p.y : p.x
+      const a1 = vertical ? p.y + p.height : p.x + p.width
+      const b0 = vertical ? p.x : p.y
+      const b1 = vertical ? p.x + p.width : p.y + p.height
+      alongMin = Math.min(alongMin, a0)
+      alongMax = Math.max(alongMax, a1)
+      acrossMin = Math.min(acrossMin, b0)
+      acrossMax = Math.max(acrossMax, b1)
+    }
+    return { alongMin, alongMax, acrossMin, acrossMax }
+  })
+  const routes = new Map<string, Point[] | undefined>()
+  // Several long edges between the same two nodes, e.g. from different ports, run side by side.
+  const pairs = new Map<string, FlowEdge[]>()
+  for (const edge of doc.value.edges) {
+    const a = edge.source.node
+    const b = edge.target.node
+    if (!blocks.has(a) || !blocks.has(b)) continue
+    const key = `${a}\u0000${b}`
+    pairs.set(key, [...(pairs.get(key) ?? []), edge])
+  }
+  const usedBackLanes: Record<'start' | 'end', { cTo: number; cFrom: number; lane: number }[]> = {
+    start: [],
+    end: [],
+  }
+  const fixedBackJobs: {
+    edge: FlowEdge
+    cFrom: number
+    cTo: number
+    side: 'start' | 'end'
+    srcSide: PortSide
+    tgtSide: PortSide
+    outerSide: PortSide
+    fallback: Point[]
+  }[] = []
+  const gridStep = props.grid || 8
+  const snapOut = (v: number, side: 'start' | 'end') =>
+    side === 'start' ? Math.floor(v / gridStep) * gridStep : Math.ceil(v / gridStep) * gridStep
+  for (const [key, group] of pairs) {
+    const [a, b] = key.split('\u0000') as [string, string]
+    const placed = locked.has(a) || locked.has(b) ? undefined : placedEdgeByKey.get(key)
+    const points = placed?.points
+    group.forEach((edge, i) => {
+      const off = (i - (group.length - 1) / 2) * gridStep
+      if (placed?.back && points?.length) {
+        const finalEnd = ends.get(edge.id)
+        const srcSide = endSide(finalEnd?.source ?? edge.source, 'source')
+        const tgtSide = endSide(finalEnd?.target ?? edge.target, 'target')
+        const outerSide = backOuterSide(placed.back)
+        const cFrom = rankOf.get(a)
+        const cTo = rankOf.get(b)
+        if (
+          (srcSide !== outerSide || tgtSide !== outerSide) &&
+          cFrom !== undefined &&
+          cTo !== undefined &&
+          cFrom > cTo
+        ) {
+          fixedBackJobs.push({
+            edge,
+            cFrom,
+            cTo,
+            side: placed.back,
+            srcSide,
+            tgtSide,
+            outerSide,
+            fallback: points,
+          })
+          return
+        }
+        if (cFrom !== undefined && cTo !== undefined && cFrom > cTo) {
+          const laneVals = points.map((p) => snap(vertical ? p.x : p.y) + off)
+          const lane = placed.back === 'start' ? Math.min(...laneVals) : Math.max(...laneVals)
+          usedBackLanes[placed.back].push({ cTo, cFrom, lane })
+        }
+      }
+      const next = points?.length
+        ? points.map((p) => ({
+            x: origin.x + snap(p.x) + (vertical ? off : 0),
+            y: origin.y + snap(p.y) + (vertical ? 0 : off),
+          }))
+        : undefined
+      routes.set(edge.id, next)
+    })
+  }
+  const forwardSide: PortSide = vertical ? 'bottom' : 'right'
+  const backwardSide: PortSide = vertical ? 'top' : 'left'
+  // Shorter spans take inner lanes so nested fixed-port back edges don't cross.
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts a local working list
+  fixedBackJobs.sort((a, b) => a.cFrom - a.cTo - (b.cFrom - b.cTo) || a.cTo - b.cTo)
+  for (const job of fixedBackJobs) {
+    const { edge, cFrom, cTo, side, srcSide, tgtSide, outerSide, fallback } = job
+    let bound = side === 'start' ? Infinity : -Infinity
+    for (let c = cTo; c <= cFrom; c++) {
+      const rb = rankBounds[c]!
+      bound = side === 'start' ? Math.min(bound, rb.acrossMin) : Math.max(bound, rb.acrossMax)
+    }
+    const clearance = Math.max(gap.row, 32)
+    let lane = snapOut(side === 'start' ? bound - clearance : bound + clearance, side)
+    for (const prev of usedBackLanes[side]) {
+      if (prev.cFrom > cTo && prev.cTo < cFrom) {
+        lane =
+          side === 'start'
+            ? Math.min(lane, snapOut(prev.lane - 32, side))
+            : Math.max(lane, snapOut(prev.lane + 32, side))
+      }
+    }
+    usedBackLanes[side].push({ cTo, cFrom, lane })
+    const alongOf = (p: Point) => (vertical ? p.y : p.x)
+    const acrossOf = (p: Point) => (vertical ? p.x : p.y)
+    const toPoint = (alongVal: number, acrossVal: number): Point =>
+      vertical
+        ? { x: origin.x + acrossVal, y: origin.y + alongVal }
+        : { x: origin.x + alongVal, y: origin.y + acrossVal }
+    const hasExitBypass =
+      fallback.length > 2 && Math.abs(acrossOf(fallback[0]!) - acrossOf(fallback[1]!)) > 0.5
+    const hasEntryBypass =
+      fallback.length > 2 && Math.abs(acrossOf(fallback.at(-1)!) - acrossOf(fallback.at(-2)!)) > 0.5
+    const laneStartAlong = alongOf(fallback[hasExitBypass ? 1 : 0]!)
+    const laneEndAlong = alongOf(
+      fallback[hasEntryBypass ? fallback.length - 2 : fallback.length - 1]!,
+    )
+    const startAlong = snap(
+      srcSide === forwardSide
+        ? rankBounds[cFrom]!.alongMax + 24
+        : srcSide === backwardSide
+          ? rankBounds[cFrom]!.alongMin - 24
+          : srcSide === outerSide
+            ? laneStartAlong
+            : rankBounds[cFrom]!.alongMax + 24,
+    )
+    const endAlong = snap(
+      tgtSide === backwardSide
+        ? rankBounds[cTo]!.alongMin - 24
+        : tgtSide === forwardSide
+          ? rankBounds[cTo]!.alongMax + 24
+          : tgtSide === outerSide
+            ? laneEndAlong
+            : rankBounds[cTo]!.alongMin - 24,
+    )
+    const pts: Point[] = []
+    if (srcSide === outerSide && hasExitBypass)
+      pts.push(toPoint(snap(alongOf(fallback[0]!)), snap(acrossOf(fallback[0]!))))
+    pts.push(toPoint(startAlong, lane), toPoint(endAlong, lane))
+    if (tgtSide === outerSide && hasEntryBypass)
+      pts.push(toPoint(snap(alongOf(fallback.at(-1)!)), snap(acrossOf(fallback.at(-1)!))))
+    routes.set(edge.id, pts)
   }
   const rerouted =
     ends.size > 0 ||
@@ -1313,12 +1465,17 @@ function tidy(ids?: string[]) {
   announce(format(messages.value.tidied, { count }))
   animateTidy(from, moved)
   // A tidier layout can be wider or taller; bring it back into view if so.
-  const after = boundsOf(
-    [...nodes, ...loose].map((node) => ({
+  const routeBoxes: Rect[] = []
+  for (const pts of routes.values()) {
+    for (const p of pts ?? []) routeBoxes.push({ x: p.x - 16, y: p.y - 16, width: 32, height: 32 })
+  }
+  const after = boundsOf([
+    ...[...nodes, ...loose].map((node) => ({
       ...rectOf(node),
       ...(moved.get(node.id) ?? { x: node.x, y: node.y }),
     })),
-  )!
+    ...routeBoxes,
+  ])!
   const { x, y, zoom } = viewport.value
   const { width, height } = size.value
   const inView =

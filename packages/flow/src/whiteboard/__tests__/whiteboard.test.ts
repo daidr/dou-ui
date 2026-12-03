@@ -704,6 +704,15 @@ const shapeAt = (id: string, x: number, y: number) => ({
   height: 80,
   data: { shape: 'rect', text: id },
 })
+const sizedShape = (id: string, width: number, height: number) => ({
+  id,
+  type: 'shape',
+  x: 0,
+  y: 0,
+  width,
+  height,
+  data: { shape: 'rect', text: id },
+})
 const joined = (id: string, from: string, out: string, to: string, into: string) => ({
   id,
   type: 'connector',
@@ -759,15 +768,141 @@ describe('tidy', () => {
     await ticks()
     ;(wrapper.findComponent(DouFlowEditor).vm as any).tidy()
     await ticks()
-    for (const id of ['ca', 'ba']) {
-      const back = flow.value.edges.find((e) => e.id === id)!
+    const b = flow.value.nodes.find((n) => n.id === 'b')!
+    const ca = flow.value.edges.find((e) => e.id === 'ca')!
+    const ba = flow.value.edges.find((e) => e.id === 'ba')!
+    for (const back of [ca, ba]) {
       expect(back.source.port).toBe('right')
       expect(back.target.port).toBe('right-in')
-      expect(back.points).toBeUndefined()
+      expect(back.points?.length).toBeGreaterThanOrEqual(2)
+      for (const p of back.points!) expect(p.x).toBeGreaterThan(b.x + (b.width ?? 160))
     }
+    // The longer back edge (c → a) takes an outer lane past the shorter one (b → a).
+    expect(ca.points![0]!.x).toBeGreaterThan(ba.points![0]!.x)
     const ab = flow.value.edges.find((e) => e.id === 'ab')!
     expect([ab.source.port, ab.target.port]).toEqual(['bottom', 'top-in'])
   })
+
+  it.each(['curve', 'elbow'] as const)(
+    'routes the 7-node state-machine back edge (%s) around quiet and atomic without overlapping nodes',
+    async (routeKind) => {
+      const link = (id: string, from: string, to: string, label?: string) => ({
+        id,
+        type: 'connector',
+        source: { node: from, port: 'right' },
+        target: { node: to, port: 'left-in' },
+        ...(label ? { label } : {}),
+        data: { route: routeKind, arrow: 'end' as const },
+      })
+      const { wrapper, flow } = setup({
+        version: 1,
+        nodes: [
+          sizedShape('ready', 164, 90),
+          sizedShape('waiting', 258, 110),
+          sizedShape('now', 230, 131),
+          sizedShape('quiet', 244, 110),
+          sizedShape('atomic', 256, 110),
+          sizedShape('reset', 174, 131),
+          sizedShape('done', 216, 90),
+        ],
+        edges: [
+          link('e1', 'ready', 'waiting'),
+          link('e2', 'ready', 'now'),
+          link('e3', 'waiting', 'quiet'),
+          link('e4', 'quiet', 'atomic'),
+          link('e5', 'quiet', 'reset'),
+          link('e6', 'atomic', 'done'),
+          link('e7', 'now', 'done'),
+          link('back', 'reset', 'waiting', '继续等待'),
+        ],
+      })
+      await ticks()
+      ;(wrapper.findComponent(DouFlowEditor).vm as any).tidy()
+      await ticks()
+      const at = (id: string) => flow.value.nodes.find((n) => n.id === id)!
+      const back = flow.value.edges.find((e) => e.id === 'back')!
+      expect(back.source.port).toBe('top')
+      expect(back.target.port).toBe('top-in')
+      expect(back.points?.length).toBeGreaterThanOrEqual(2)
+
+      const reset = at('reset')
+      const waiting = at('waiting')
+      const quiet = at('quiet')
+      const atomic = at('atomic')
+      const route = connectorEdge.route(
+        { x: reset.x + reset.width! / 2, y: reset.y, side: 'top' },
+        { x: waiting.x + waiting.width! / 2, y: waiting.y, side: 'top' },
+        back as any,
+      )
+      // Label sits on the outer horizontal lane above quiet, clear of every node.
+      expect(route.label.x).toBeGreaterThanOrEqual(quiet.x)
+      expect(route.label.x).toBeLessThanOrEqual(quiet.x + quiet.width!)
+      expect(route.label.y).toBeLessThanOrEqual(quiet.y - 24)
+      // Sampled path points never pass through quiet or same-rank sibling atomic.
+      const tokens = route.path.match(/[MLCQ]|-?[\d.]+/g)!
+      const samples: { x: number; y: number }[] = []
+      let i = 0
+      let cx = 0
+      let cy = 0
+      while (i < tokens.length) {
+        const cmd = tokens[i++]!
+        if (cmd === 'M') {
+          cx = Number(tokens[i++])
+          cy = Number(tokens[i++])
+          samples.push({ x: cx, y: cy })
+        } else if (cmd === 'L') {
+          const nx = Number(tokens[i++])
+          const ny = Number(tokens[i++])
+          for (let k = 1; k <= 16; k++)
+            samples.push({ x: cx + ((nx - cx) * k) / 16, y: cy + ((ny - cy) * k) / 16 })
+          cx = nx
+          cy = ny
+        } else if (cmd === 'Q') {
+          const x1 = Number(tokens[i++])
+          const y1 = Number(tokens[i++])
+          const x2 = Number(tokens[i++])
+          const y2 = Number(tokens[i++])
+          for (let k = 1; k <= 16; k++) {
+            const t = k / 16
+            const u = 1 - t
+            samples.push({
+              x: u * u * cx + 2 * u * t * x1 + t * t * x2,
+              y: u * u * cy + 2 * u * t * y1 + t * t * y2,
+            })
+          }
+          cx = x2
+          cy = y2
+        } else if (cmd === 'C') {
+          const x1 = Number(tokens[i++])
+          const y1 = Number(tokens[i++])
+          const x2 = Number(tokens[i++])
+          const y2 = Number(tokens[i++])
+          const x3 = Number(tokens[i++])
+          const y3 = Number(tokens[i++])
+          for (let k = 1; k <= 16; k++) {
+            const t = k / 16
+            const u = 1 - t
+            samples.push({
+              x: u ** 3 * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3,
+              y: u ** 3 * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3,
+            })
+          }
+          cx = x3
+          cy = y3
+        }
+      }
+      for (const obstacle of [quiet, atomic]) {
+        const hit = samples.some(
+          (p) =>
+            p.x > obstacle.x + 1 &&
+            p.x < obstacle.x + obstacle.width! - 1 &&
+            p.y > obstacle.y + 1 &&
+            p.y < obstacle.y + obstacle.height! - 1,
+        )
+        expect(hit).toBe(false)
+      }
+    },
+  )
 
   it('leaves notes without connectors out, moving one with the shape it touches', async () => {
     const { wrapper, flow } = setup({

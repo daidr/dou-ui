@@ -77,15 +77,20 @@ export interface PlacedEdge {
   to: string
   /**
    * The SVG path, from the right edge of `from` to the left edge of `to`
-   * (bottom to top when vertical).
+   * (bottom to top when vertical), or along the outer detour for back edges.
    */
   path: string
   /**
-   * Where an edge spanning several ranks runs through the ranks between
-   * its ends: the point where it enters each and the one where it leaves
-   * it, in order. Empty for an edge between neighbouring ranks.
+   * Where an edge spanning several ranks (or a back edge looping around the
+   * outside) runs between its ends, in order. Empty for a forward edge
+   * between neighbouring ranks.
    */
   points: { x: number; y: number }[]
+  /**
+   * Present on back edges (from `dropped`): which side across the flow the
+   * outer detour runs on (`start` is top/left, `end` is bottom/right).
+   */
+  back?: 'start' | 'end'
 }
 
 export interface GraphLayout {
@@ -775,12 +780,14 @@ export function layoutGraph(
   // A placed node in flow coordinates: x along, y across.
   const flat = (id: string) => {
     const node = placed.get(id)!
-    return vertical ? { x: node.y, y: node.x, width: node.height } : node
+    return vertical
+      ? { x: node.y, y: node.x, width: node.height, height: node.width, rank: node.rank }
+      : { x: node.x, y: node.y, width: node.width, height: node.height, rank: node.rank }
   }
   // A point in flow coordinates (x along, y across) as SVG path numbers.
   const at = (x: number, y: number) => (vertical ? `${y} ${x}` : `${x} ${y}`)
   const anchors = new Map([...items.values()].map((item) => [item.id, item.anchor]))
-  const placedEdges = dag.edges.map((edge, e) => {
+  const placedEdges: PlacedEdge[] = dag.edges.map((edge, e) => {
     const chain = chains[e]!
     const from = flat(edge.from)
     const to = flat(edge.to)
@@ -805,6 +812,230 @@ export function layoutGraph(
     const through = points.slice(1, -1).map(([x, y]) => (vertical ? { x: y, y: x } : { x, y }))
     return { from: edge.from, to: edge.to, path, points: through }
   })
+
+  // Back edges (broken out of cycles, including reverse edges alongside a forward one)
+  // detour around the outside of intermediate ranks, staggered into separate lanes when
+  // several share a side and stepping through the column gap when a same-rank sibling
+  // blocks an endpoint on that side.
+  if (dag.dropped.length) {
+    const rankNodes = ordered.map((layer) =>
+      layer.filter((item) => item.edge < 0).map((item) => flat(item.id)),
+    )
+    const rankMin = ordered.map((layer) =>
+      Math.min(Infinity, ...layer.map((item) => item.y - item.anchor - top)),
+    )
+    const rankMax = ordered.map((layer) =>
+      Math.max(-Infinity, ...layer.map((item) => item.y - item.anchor - top + item.height)),
+    )
+    const blockingSibling = (node: ReturnType<typeof flat>, side: 'start' | 'end') => {
+      let nearest: number | undefined
+      for (const other of rankNodes[node.rank]!) {
+        if (side === 'start') {
+          const edge = other.y + other.height
+          if (edge <= node.y + 0.5 && (nearest === undefined || edge > nearest)) nearest = edge
+        } else {
+          const edge = other.y
+          if (edge >= node.y + node.height - 0.5 && (nearest === undefined || edge < nearest))
+            nearest = edge
+        }
+      }
+      return nearest
+    }
+    const midAcross = (bottom - top) / 2 - 0.5
+    const backItems = dag.dropped
+      .map((edge, order) => {
+        if (edge.from === edge.to) return null
+        const from = flat(edge.from)
+        const to = flat(edge.to)
+        if (from.rank <= to.rank) return null
+        const startFrom = blockingSibling(from, 'start')
+        const startTo = blockingSibling(to, 'start')
+        const endFrom = blockingSibling(from, 'end')
+        const endTo = blockingSibling(to, 'end')
+        const blockedStart = (startFrom !== undefined ? 1 : 0) + (startTo !== undefined ? 1 : 0)
+        const blockedEnd = (endFrom !== undefined ? 1 : 0) + (endTo !== undefined ? 1 : 0)
+        const avg = (from.y + from.height / 2 + to.y + to.height / 2) / 2
+        const side: 'start' | 'end' =
+          blockedStart !== blockedEnd
+            ? blockedStart < blockedEnd
+              ? 'start'
+              : 'end'
+            : avg >= midAcross
+              ? 'end'
+              : 'start'
+        return {
+          edge,
+          order,
+          from,
+          to,
+          side,
+          sibFrom: side === 'start' ? startFrom : endFrom,
+          sibTo: side === 'start' ? startTo : endTo,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+
+    const clearance = Math.max(laneGap, 32)
+    const trackGap = Math.max(edgeGap * 4, 32)
+    const snapOut = (v: number, side: 'start' | 'end') =>
+      grid > 0 ? (side === 'start' ? Math.floor(v / grid) * grid : Math.ceil(v / grid) * grid) : v
+    const snapInside = (v: number, lo: number, hi: number) => {
+      if (grid <= 0) return v
+      const snapped = Math.round(v / grid) * grid
+      return snapped > lo + 4 && snapped < hi - 4 ? snapped : v
+    }
+    const bypassY = (node: ReturnType<typeof flat>, sibEdge: number, side: 'start' | 'end') => {
+      if (side === 'start') {
+        const raw = node.y - Math.min((node.y - sibEdge) / 2, clearance * 0.75)
+        return snapInside(raw, sibEdge, node.y)
+      }
+      const nodeEnd = node.y + node.height
+      const raw = nodeEnd + Math.min((sibEdge - nodeEnd) / 2, clearance * 0.75)
+      return snapInside(raw, nodeEnd, sibEdge)
+    }
+
+    const routedBack = new Map<number, PlacedEdge>()
+    const gapUses = new Map<string, number>()
+    const gapStep = Math.max(edgeGap, 8)
+    for (const side of ['start', 'end'] as const) {
+      const group = backItems
+        .filter((item) => item.side === side)
+        // Shorter spans take inner lanes so nested back edges never cross.
+        // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh filtered array
+        .sort(
+          (a, b) =>
+            a.from.rank - a.to.rank - (b.from.rank - b.to.rank) ||
+            a.to.rank - b.to.rank ||
+            a.order - b.order,
+        )
+      const placedLanes: { cTo: number; cFrom: number; lane: number }[] = []
+      for (const item of group) {
+        const { edge, from, to, sibFrom, sibTo } = item
+        const cFrom = from.rank
+        const cTo = to.rank
+        let base =
+          side === 'start'
+            ? Math.min(from.y, to.y)
+            : Math.max(from.y + from.height, to.y + to.height)
+        for (let c = cTo + 1; c < cFrom; c++) {
+          base = side === 'start' ? Math.min(base, rankMin[c]!) : Math.max(base, rankMax[c]!)
+        }
+        let lane = snapOut(side === 'start' ? base - clearance : base + clearance, side)
+        for (const prev of placedLanes) {
+          if (prev.cFrom > cTo && prev.cTo < cFrom) {
+            lane =
+              side === 'start'
+                ? Math.min(lane, snapOut(prev.lane - trackGap, side))
+                : Math.max(lane, snapOut(prev.lane + trackGap, side))
+          }
+        }
+        placedLanes.push({ cTo, cFrom, lane })
+
+        const flowPts: [number, number][] = []
+        const span = cFrom - cTo
+        const nextGapOffset = (col: number, dir: number) => {
+          const key = `${col}:${side}`
+          const idx = gapUses.get(key) ?? 0
+          gapUses.set(key, idx + 1)
+          return idx * gapStep * dir
+        }
+
+        if (span === 1) {
+          const gapRight = left[cFrom]!
+          const gapLeft = left[cTo]! + widths[cTo]!
+          const gapSpan = gapRight - gapLeft
+          if (sibFrom !== undefined && sibTo !== undefined) {
+            const exitY = bypassY(from, sibFrom, side)
+            const entryY = bypassY(to, sibTo, side)
+            flowPts.push(
+              [gapRight - gapSpan * 0.2, exitY],
+              [gapRight - gapSpan * 0.4, lane],
+              [gapLeft + gapSpan * 0.4, lane],
+              [gapLeft + gapSpan * 0.2, entryY],
+            )
+          } else if (sibFrom !== undefined) {
+            const exitY = bypassY(from, sibFrom, side)
+            flowPts.push(
+              [gapRight - gapSpan * 0.3, exitY],
+              [gapRight - gapSpan * 0.6, lane],
+              [gapLeft, lane],
+            )
+          } else if (sibTo !== undefined) {
+            const entryY = bypassY(to, sibTo, side)
+            flowPts.push(
+              [gapRight, lane],
+              [gapLeft + gapSpan * 0.6, lane],
+              [gapLeft + gapSpan * 0.3, entryY],
+            )
+          } else {
+            flowPts.push([gapRight, lane], [gapLeft, lane])
+          }
+        } else {
+          const xStart = left[cFrom - 1]! + widths[cFrom - 1]!
+          const xEnd = left[cTo + 1]!
+          if (sibFrom !== undefined) {
+            const exitY = bypassY(from, sibFrom, side)
+            const exitX = Math.max(
+              xStart + 8,
+              Math.min(left[cFrom]! - 8, left[cFrom]! - rankGap / 2 + nextGapOffset(cFrom - 1, -1)),
+            )
+            flowPts.push([exitX, exitY])
+          }
+          flowPts.push([xStart, lane], [xEnd, lane])
+          if (sibTo !== undefined) {
+            const entryY = bypassY(to, sibTo, side)
+            const entryX = Math.max(
+              left[cTo]! + widths[cTo]! + 8,
+              Math.min(xEnd - 8, left[cTo]! + widths[cTo]! + rankGap / 2 + nextGapOffset(cTo, 1)),
+            )
+            flowPts.push([entryX, entryY])
+          }
+        }
+
+        const fromOuter: [number, number] = [
+          from.x + from.width / 2,
+          side === 'start' ? from.y : from.y + from.height,
+        ]
+        const toOuter: [number, number] = [
+          to.x + to.width / 2,
+          side === 'start' ? to.y : to.y + to.height,
+        ]
+        const allPts = [fromOuter, ...flowPts, toOuter]
+        const hasExit = sibFrom !== undefined
+        const hasEntry = sibTo !== undefined
+        let path = `M${at(...allPts[0]!)}`
+        for (let i = 1; i < allPts.length; i++) {
+          const [x1, y1] = allPts[i - 1]!
+          const [x2, y2] = allPts[i]!
+          if (Math.abs(y1 - y2) < 0.5) path += `${vertical ? 'V' : 'H'}${x2}`
+          else if (Math.abs(x1 - x2) < 0.5) path += `${vertical ? 'H' : 'V'}${y2}`
+          else {
+            const midX = (x1 + x2) / 2
+            const midY = (y1 + y2) / 2
+            if ((i === 1 && hasExit) || (i === allPts.length - 1 && hasEntry)) {
+              path += `C${at(x1, midY)} ${at(x2, midY)} ${at(x2, y2)}`
+            } else if (i === 1 || (i === 2 && hasExit)) {
+              path += `C${at(x1, midY)} ${at(midX, y2)} ${at(x2, y2)}`
+            } else {
+              path += `C${at(midX, y1)} ${at(x2, midY)} ${at(x2, y2)}`
+            }
+          }
+        }
+        const through = flowPts.map(([x, y]) => (vertical ? { x: y, y: x } : { x, y }))
+        routedBack.set(item.order, {
+          from: edge.from,
+          to: edge.to,
+          path,
+          points: through,
+          back: side,
+        })
+      }
+    }
+    for (let i = 0; i < dag.dropped.length; i++) {
+      const routed = routedBack.get(i)
+      if (routed) placedEdges.push(routed)
+    }
+  }
 
   let length = widths.length ? left.at(-1)! + widths.at(-1)! : 0
   if (!equalWidth)

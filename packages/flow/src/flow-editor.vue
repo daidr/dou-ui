@@ -1297,7 +1297,10 @@ function tidy(ids?: string[]) {
     const key = `${a}\u0000${b}`
     pairs.set(key, [...(pairs.get(key) ?? []), edge])
   }
-  const usedBackLanes: Record<'start' | 'end', { cTo: number; cFrom: number; lane: number }[]> = {
+  const usedBackLanes: Record<
+    'start' | 'end',
+    { alongMin: number; alongMax: number; lane: number }[]
+  > = {
     start: [],
     end: [],
   }
@@ -1314,6 +1317,13 @@ function tidy(ids?: string[]) {
   const gridStep = props.grid || 8
   const snapOut = (v: number, side: 'start' | 'end') =>
     side === 'start' ? Math.floor(v / gridStep) * gridStep : Math.ceil(v / gridStep) * gridStep
+  const alongOf = (p: Point) => (vertical ? p.y : p.x)
+  const acrossOf = (p: Point) => (vertical ? p.x : p.y)
+  const nodeAlongCenter = (id: string) => {
+    const p = layout.nodes.get(id)
+    if (!p) return undefined
+    return snap(vertical ? p.y + p.height / 2 : p.x + p.width / 2)
+  }
   for (const [key, group] of pairs) {
     const [a, b] = key.split('\u0000') as [string, string]
     const placed = locked.has(a) || locked.has(b) ? undefined : placedEdgeByKey.get(key)
@@ -1346,9 +1356,18 @@ function tidy(ids?: string[]) {
           return
         }
         if (cFrom !== undefined && cTo !== undefined && cFrom > cTo) {
-          const laneVals = points.map((p) => snap(vertical ? p.x : p.y) + off)
+          const laneVals = points.map((p) => snap(acrossOf(p)) + off)
           const lane = placed.back === 'start' ? Math.min(...laneVals) : Math.max(...laneVals)
-          usedBackLanes[placed.back].push({ cTo, cFrom, lane })
+          const alongVals = points.map((p) => snap(alongOf(p)))
+          const fromCenter = nodeAlongCenter(a)
+          const toCenter = nodeAlongCenter(b)
+          if (fromCenter !== undefined) alongVals.push(fromCenter)
+          if (toCenter !== undefined) alongVals.push(toCenter)
+          usedBackLanes[placed.back].push({
+            alongMin: Math.min(...alongVals),
+            alongMax: Math.max(...alongVals),
+            lane,
+          })
         }
       }
       const next = points?.length
@@ -1367,24 +1386,6 @@ function tidy(ids?: string[]) {
   fixedBackJobs.sort((a, b) => a.cFrom - a.cTo - (b.cFrom - b.cTo) || a.cTo - b.cTo)
   for (const job of fixedBackJobs) {
     const { edge, cFrom, cTo, side, srcSide, tgtSide, outerSide, fallback } = job
-    let bound = side === 'start' ? Infinity : -Infinity
-    for (let c = cTo; c <= cFrom; c++) {
-      const rb = rankBounds[c]!
-      bound = side === 'start' ? Math.min(bound, rb.acrossMin) : Math.max(bound, rb.acrossMax)
-    }
-    const clearance = Math.max(gap.row, 32)
-    let lane = snapOut(side === 'start' ? bound - clearance : bound + clearance, side)
-    for (const prev of usedBackLanes[side]) {
-      if (prev.cFrom > cTo && prev.cTo < cFrom) {
-        lane =
-          side === 'start'
-            ? Math.min(lane, snapOut(prev.lane - 32, side))
-            : Math.max(lane, snapOut(prev.lane + 32, side))
-      }
-    }
-    usedBackLanes[side].push({ cTo, cFrom, lane })
-    const alongOf = (p: Point) => (vertical ? p.y : p.x)
-    const acrossOf = (p: Point) => (vertical ? p.x : p.y)
     const toPoint = (alongVal: number, acrossVal: number): Point =>
       vertical
         ? { x: origin.x + acrossVal, y: origin.y + alongVal }
@@ -1415,6 +1416,35 @@ function tidy(ids?: string[]) {
             ? laneEndAlong
             : rankBounds[cTo]!.alongMin - 24,
     )
+    const alongVals = [startAlong, endAlong]
+    if (srcSide === outerSide && hasExitBypass) alongVals.push(snap(alongOf(fallback[0]!)))
+    if (tgtSide === outerSide && hasEntryBypass) alongVals.push(snap(alongOf(fallback.at(-1)!)))
+    if (srcSide === outerSide) {
+      const fromCenter = nodeAlongCenter(edge.source.node)
+      if (fromCenter !== undefined) alongVals.push(fromCenter)
+    }
+    if (tgtSide === outerSide) {
+      const toCenter = nodeAlongCenter(edge.target.node)
+      if (toCenter !== undefined) alongVals.push(toCenter)
+    }
+    const alongMin = Math.min(...alongVals)
+    const alongMax = Math.max(...alongVals)
+    let bound = side === 'start' ? Infinity : -Infinity
+    for (let c = cTo; c <= cFrom; c++) {
+      const rb = rankBounds[c]!
+      bound = side === 'start' ? Math.min(bound, rb.acrossMin) : Math.max(bound, rb.acrossMax)
+    }
+    const clearance = Math.max(gap.row, 32)
+    let lane = snapOut(side === 'start' ? bound - clearance : bound + clearance, side)
+    const overlapping = usedBackLanes[side].filter(
+      (prev) => prev.alongMax >= alongMin && prev.alongMin <= alongMax,
+    )
+    while (true) {
+      const hit = overlapping.find((prev) => Math.abs(prev.lane - lane) < 32)
+      if (!hit) break
+      lane = side === 'start' ? snapOut(hit.lane - 32, side) : snapOut(hit.lane + 32, side)
+    }
+    usedBackLanes[side].push({ alongMin, alongMax, lane })
     const pts: Point[] = []
     if (srcSide === outerSide && hasExitBypass)
       pts.push(toPoint(snap(alongOf(fallback[0]!)), snap(acrossOf(fallback[0]!))))

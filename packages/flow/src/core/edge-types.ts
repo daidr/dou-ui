@@ -400,14 +400,18 @@ function stepThrough(source: EdgeAnchor, target: EdgeAnchor, points: Point[]): E
       const db = direction[seg.into]
       const forwardA = (corner.x - a.x) * da.x + (corner.y - a.y) * da.y
       const forwardB = (corner.x - b.x) * db.x + (corner.y - b.y) * db.y
-      const needA = i === 0 && forwardA < 0.5
-      const needB = i === segs.length - 1 && forwardB < 0.5
+      const atStart = i === 0
+      const atEnd = i === segs.length - 1
+      const needA = atStart ? forwardA < 0.5 : forwardA < -0.5
+      const needB = atEnd ? forwardB < 0.5 : forwardB < -0.5
       if (!needA && !needB) {
         out.push(corner, b)
       } else {
-        const a1 = needA ? { x: a.x + da.x * STUB, y: a.y + da.y * STUB } : a
-        const b1 = needB ? { x: b.x + db.x * STUB, y: b.y + db.y * STUB } : b
-        if (needA) out.push(a1)
+        const stubA = atStart && needA
+        const stubB = atEnd && needB
+        const a1 = stubA ? { x: a.x + da.x * STUB, y: a.y + da.y * STUB } : a
+        const b1 = stubB ? { x: b.x + db.x * STUB, y: b.y + db.y * STUB } : b
+        if (stubA) out.push(a1)
         if (needA && !needB) {
           if (aVert) {
             const mx = (a1.x + b.x) / 2
@@ -427,7 +431,7 @@ function stepThrough(source: EdgeAnchor, target: EdgeAnchor, points: Point[]): E
         } else {
           out.push(aVert ? { x: b1.x, y: a1.y } : { x: a1.x, y: b1.y })
         }
-        if (needB) out.push(b1)
+        if (stubB) out.push(b1)
         out.push(b)
       }
     }

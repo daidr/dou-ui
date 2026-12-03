@@ -14,6 +14,17 @@ const node = (id: string, x = 0, y = 0) => ({
   width: 160,
   data: { label: id, inputs: port('input'), outputs: port('output') },
 })
+const hNode = (id: string, x = 0, y = 0) => ({
+  id,
+  x,
+  y,
+  width: 160,
+  data: {
+    label: id,
+    inputs: [{ id: 'in', side: 'left', max: 9 }],
+    outputs: [{ id: 'out', side: 'right', max: 9 }],
+  },
+})
 const edge = (id: string, from: string, to: string): FlowEdge => ({
   id,
   source: { node: from, port: 'out' },
@@ -420,6 +431,51 @@ describe('edge types through points', () => {
     expect(pts[1]!.x).toBeGreaterThan(160)
     expect(pts[pts.length - 2]!.x).toBeGreaterThan(160)
   })
+
+  it('keeps stepThrough around nodes and through waypoints when ports face away from the outer lane', () => {
+    const horizontalLane = {
+      ...edge('back', 'c', 'a'),
+      points: [
+        { x: 664, y: -40 },
+        { x: -24, y: -40 },
+      ],
+    }
+    const route = stepEdge.route(
+      { x: 560, y: 80, side: 'bottom' },
+      { x: 80, y: 80, side: 'bottom' },
+      horizontalLane,
+    )
+    // Leaves downward to y=100, wraps past x=664 up to (664, -40), runs along y=-40 to (-24, -40),
+    // then drops down along x=-24 to y=100 and enters (80, 80) from below without crossing c or a.
+    expect(route.path).toContain('Q560 100')
+    expect(route.path).toContain('Q664 100')
+    expect(route.path).toContain('Q664 -40')
+    expect(route.path).toContain('Q-24 -40')
+    expect(route.path).toContain('Q-24 100')
+    expect(route.path).toContain('Q80 100')
+    const pts = points(route.path)
+    expect(pts.some((p) => p.x > 480 && p.x < 640 && p.y > 0 && p.y < 80)).toBe(false)
+    expect(pts.some((p) => p.x > 0 && p.x < 160 && p.y > 0 && p.y < 80)).toBe(false)
+
+    const verticalLane = {
+      ...edge('back-v', 'c', 'a'),
+      points: [
+        { x: 200, y: 324 },
+        { x: 200, y: -24 },
+      ],
+    }
+    const vRoute = stepEdge.route(
+      { x: 0, y: 270, side: 'left' },
+      { x: 0, y: 30, side: 'left' },
+      verticalLane,
+    )
+    expect(vRoute.path).toContain('Q-20 270')
+    expect(vRoute.path).toContain('Q-20 324')
+    expect(vRoute.path).toContain('Q200 324')
+    expect(vRoute.path).toContain('Q200 -24')
+    expect(vRoute.path).toContain('Q-20 -24')
+    expect(vRoute.path).toContain('Q-20 30')
+  })
 })
 
 describe('tidy back edges on fixed ports', () => {
@@ -445,6 +501,48 @@ describe('tidy back edges on fixed ports', () => {
     expect(ca.points?.length).toBe(2)
     expect(ba.points![0]!.x).toBeGreaterThan(b.x + (b.width ?? 160))
     expect(ca.points![0]!.x).toBeGreaterThan(ba.points![0]!.x)
+  })
+
+  it('staggers adjacent fixed-port back edges that share a middle rank in vertical and horizontal flows', async () => {
+    const verticalDoc: FlowDocument = {
+      version: 1,
+      nodes: [node('a'), node('b', 0, 120), node('c', 0, 240)],
+      edges: [
+        edge('ab', 'a', 'b'),
+        edge('bc', 'b', 'c'),
+        edge('ba', 'b', 'a'),
+        edge('cb', 'c', 'b'),
+      ],
+    }
+    const v = setup(verticalDoc, { direction: 'vertical' })
+    await ticks()
+    v.editor.tidy()
+    await ticks()
+    const vBa = v.doc.value.edges.find((e) => e.id === 'ba')!
+    const vCb = v.doc.value.edges.find((e) => e.id === 'cb')!
+    expect(vBa.points?.length).toBe(2)
+    expect(vCb.points?.length).toBe(2)
+    expect(Math.abs(vCb.points![0]!.x - vBa.points![0]!.x)).toBeGreaterThanOrEqual(32)
+
+    const horizontalDoc: FlowDocument = {
+      version: 1,
+      nodes: [hNode('a', 0), hNode('b', 240), hNode('c', 480)],
+      edges: [
+        edge('ab', 'a', 'b'),
+        edge('bc', 'b', 'c'),
+        edge('ba', 'b', 'a'),
+        edge('cb', 'c', 'b'),
+      ],
+    }
+    const hFlow = setup(horizontalDoc, { direction: 'horizontal' })
+    await ticks()
+    hFlow.editor.tidy()
+    await ticks()
+    const hBa = hFlow.doc.value.edges.find((e) => e.id === 'ba')!
+    const hCb = hFlow.doc.value.edges.find((e) => e.id === 'cb')!
+    expect(hBa.points?.length).toBe(2)
+    expect(hCb.points?.length).toBe(2)
+    expect(Math.abs(hCb.points![0]!.y - hBa.points![0]!.y)).toBeGreaterThanOrEqual(32)
   })
 })
 

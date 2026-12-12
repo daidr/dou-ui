@@ -101,7 +101,6 @@
     border-radius: calc(var(--dou-segmented-control-radius) - var(--dou-segmented-control-inset));
     color: var(--dou-color-text-secondary);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;

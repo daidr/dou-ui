@@ -174,7 +174,6 @@
     padding: 0 2px 2px 0;
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
-    line-height: 1;
 
     .dou-chat-message.is-editing > & {
       display: none;
@@ -336,7 +335,6 @@
     color: var(--dou-color-text-secondary);
     font: inherit;
     font-size: var(--dou-font-size-sm);
-    line-height: 1;
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;

@@ -178,7 +178,6 @@
     /* clip inline only: glyphs overflow the trimmed line box vertically */
     overflow-x: clip;
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     text-overflow: ellipsis;
     text-box: trim-both cap alphabetic;
     white-space: nowrap;
@@ -210,7 +209,6 @@
     color: var(--dou-color-text-secondary);
     font-size: var(--dou-font-size-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     text-overflow: ellipsis;
     text-box: trim-both cap alphabetic;
     white-space: nowrap;
@@ -480,7 +478,6 @@
 
   .dou-node-graph-legend__label {
     color: var(--dou-color-text-secondary);
-    line-height: 1;
     text-box: trim-both cap alphabetic;
     white-space: nowrap;
   }

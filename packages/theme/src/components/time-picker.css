@@ -40,7 +40,6 @@
     padding: 6px 8px 4px;
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
-    line-height: 1;
   }
 
   .dou-time-picker__grid {
@@ -84,7 +83,6 @@
     border-radius: var(--dou-radius-control);
     color: var(--dou-color-text-secondary);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     cursor: pointer;
     transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing);
 

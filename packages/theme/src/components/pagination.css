@@ -57,7 +57,6 @@
     background-color: transparent;
     color: inherit;
     font: inherit;
-    line-height: 1;
     cursor: pointer;
     transition-property: background-color, border-color, color, box-shadow;
     transition-duration: var(--dou-motion-duration-fast);

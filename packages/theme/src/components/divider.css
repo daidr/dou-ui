@@ -62,7 +62,6 @@
     text-box: trim-both cap alphabetic;
     flex-shrink: 0;
     padding: 0 var(--dou-divider-label-gap);
-    line-height: 1;
     white-space: nowrap;
   }
 }

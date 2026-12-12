@@ -114,7 +114,6 @@
     color: var(--dou-color-text-secondary);
     font-size: 10px;
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     font-variant-numeric: tabular-nums;
     text-decoration: none;
     vertical-align: 0.15em;

@@ -81,7 +81,6 @@
     font-size: var(--dou-input-otp-font-size);
     font-weight: var(--dou-font-weight-medium);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     transition-property: border-color, box-shadow, background-color;
     transition-duration: var(--dou-motion-duration-fast);
     transition-timing-function: var(--dou-motion-easing);

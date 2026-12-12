@@ -172,7 +172,6 @@
     border-radius: var(--dou-radius-full);
     font-size: var(--dou-font-size-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
   }
 
   .dou-calendar-view__day.is-today .dou-calendar-view__number {
@@ -569,7 +568,6 @@
     color: var(--dou-color-text-tertiary);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     transform: translateY(-50%);
     white-space: nowrap;
   }

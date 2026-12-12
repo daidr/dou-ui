@@ -649,7 +649,6 @@
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
   }
 
   .dou-form-builder__palette-items {
@@ -859,7 +858,6 @@
     color: var(--dou-color-text-secondary);
     font-size: var(--dou-font-size-sm);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
   }
 
   .dou-form-builder__inspector-actions {

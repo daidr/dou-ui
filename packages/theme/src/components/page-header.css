@@ -45,7 +45,6 @@
     background: transparent;
     color: var(--dou-color-text-secondary);
     font: inherit;
-    line-height: 1;
     cursor: pointer;
     transition-property: background-color, color;
     transition-duration: var(--dou-motion-duration-fast);

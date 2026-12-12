@@ -36,7 +36,6 @@
     color: var(--dou-tag-fg);
     font-size: var(--dou-tag-font-size);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     vertical-align: middle;
 

@@ -101,7 +101,6 @@
     font-size: var(--dou-steps-marker-font-size);
     font-weight: var(--dou-font-weight-medium);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     transition-property: background-color, border-color, color;
     transition-duration: var(--dou-motion-duration-fast);
     transition-timing-function: var(--dou-motion-easing);

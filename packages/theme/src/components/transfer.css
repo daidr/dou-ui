@@ -30,6 +30,8 @@
     display: flex;
     flex: 1 1 calc((var(--dou-transfer-stack) - 100%) * 999);
     flex-direction: column;
+    align-self: stretch;
+    box-sizing: border-box;
     min-width: min(200px, 100%);
     overflow: hidden;
     border: 1px solid var(--dou-color-border);
@@ -39,9 +41,11 @@
 
   .dou-transfer__header {
     display: flex;
+    /* Keep side-by-side lists aligned when only one title wraps. */
+    flex-grow: 1;
     align-items: center;
     gap: 8px;
-    height: 40px;
+    min-height: 40px;
     padding: 0 12px;
     border-bottom: 1px solid var(--dou-color-border-subtle);
     background-color: color-mix(in oklab, var(--dou-color-text) 2%, var(--dou-color-bg-surface));
@@ -50,8 +54,10 @@
   .dou-transfer__title {
     flex: 1 1 auto;
     min-width: 0;
+    /* Leave room for glyphs above and below the trimmed title when it wraps. */
+    padding-block: 8px;
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
+    overflow-wrap: anywhere;
     text-box: trim-both cap alphabetic;
   }
 
@@ -60,7 +66,6 @@
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
   }
 
   .dou-transfer__search {

@@ -1177,7 +1177,6 @@
     color: var(--dou-color-text);
     font: inherit;
     font-size: var(--dou-font-size-sm);
-    line-height: 1;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     &:active {
@@ -1431,7 +1430,6 @@
     background: none;
     color: inherit;
     font: inherit;
-    line-height: 1;
     cursor: pointer;
     touch-action: pan-x;
     -webkit-tap-highlight-color: transparent;

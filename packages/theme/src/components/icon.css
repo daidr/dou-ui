@@ -14,7 +14,6 @@
     justify-content: center;
     width: var(--dou-icon-size);
     height: var(--dou-icon-size);
-    line-height: 1;
     vertical-align: -0.125em;
 
     & > svg {

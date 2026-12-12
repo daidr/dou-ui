@@ -35,7 +35,6 @@
     color: var(--dou-color-text);
     font: inherit;
     font-size: var(--dou-font-size-md);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;

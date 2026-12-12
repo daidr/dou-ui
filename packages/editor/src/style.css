@@ -2569,7 +2569,6 @@
     color: var(--dou-editor-text-color, var(--dou-color-text));
     font-size: var(--dou-font-size-sm);
     font-weight: var(--dou-font-weight-bold);
-    line-height: 1;
   }
 
   /* on the tint of a hovered button or a highlighted item the border would fade into it */

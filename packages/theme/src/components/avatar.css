@@ -27,7 +27,6 @@
     color: var(--dou-avatar-fg);
     font-size: var(--dou-avatar-font-size);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     vertical-align: middle;
     overflow: hidden;
     user-select: none;

@@ -52,7 +52,6 @@
     padding: 0 var(--dou-dropdown-item-padding-x, 8px);
     border-radius: var(--dou-dropdown-item-radius);
     color: var(--dou-color-text);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
@@ -213,7 +212,6 @@
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     cursor: default;
     user-select: none;

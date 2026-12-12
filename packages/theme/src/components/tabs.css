@@ -107,7 +107,6 @@
     color: var(--dou-color-text-secondary);
     font: inherit;
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     transition-property: background-color, color;
@@ -333,7 +332,6 @@
     min-width: 180px;
     color: var(--dou-color-text);
     font-size: var(--dou-tabs-overflow-font-size);
-    line-height: 1;
 
     &.dou-tabs--sm {
       --dou-tabs-overflow-row: var(--dou-control-height-sm);

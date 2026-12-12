@@ -94,7 +94,6 @@
     background-color: color-mix(in oklab, var(--dou-color-text) 4%, var(--dou-color-bg-surface));
     color: var(--dou-color-text-secondary);
     font-size: var(--dou-field-group-text-font-size);
-    line-height: 1;
     white-space: nowrap;
 
     & > svg {

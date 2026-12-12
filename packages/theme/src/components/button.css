@@ -48,7 +48,6 @@
     font-family: inherit;
     font-size: var(--dou-button-font-size);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     vertical-align: middle;
     cursor: pointer;

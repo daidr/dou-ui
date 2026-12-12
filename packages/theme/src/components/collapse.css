@@ -60,7 +60,6 @@
     color: inherit;
     font: inherit;
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     text-align: start;
     cursor: pointer;
 
@@ -102,6 +101,7 @@
   .dou-collapse__title {
     flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: anywhere;
     text-box: trim-both cap alphabetic;
   }
 

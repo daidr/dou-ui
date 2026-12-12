@@ -58,7 +58,6 @@
     background-color: transparent;
     color: inherit;
     font: inherit;
-    line-height: 1;
     text-align: start;
     text-decoration: none;
     white-space: nowrap;
@@ -270,7 +269,6 @@
     );
     color: var(--dou-color-text-tertiary);
     font-size: var(--dou-font-size-sm);
-    line-height: 1;
   }
 
   .dou-menu__divider {

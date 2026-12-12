@@ -97,7 +97,6 @@
 
   .dou-rate__text {
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     text-box: trim-both cap alphabetic;
   }
 }

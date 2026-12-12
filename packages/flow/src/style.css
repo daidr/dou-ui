@@ -650,7 +650,6 @@
     font: inherit;
     font-size: var(--dou-font-size-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
     cursor: pointer;
     pointer-events: auto;
     transition-property: border-color, color;
@@ -1357,7 +1356,6 @@
       color: var(--dou-flow-swatch, var(--dou-color-text));
       font-size: var(--dou-font-size-sm);
       font-weight: var(--dou-font-weight-bold);
-      line-height: 1;
     }
 
     &.is-default {

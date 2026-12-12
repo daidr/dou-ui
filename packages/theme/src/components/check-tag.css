@@ -33,7 +33,6 @@
     font: inherit;
     font-size: var(--dou-check-tag-font-size);
     font-weight: var(--dou-font-weight-medium);
-    line-height: 1;
     white-space: nowrap;
     vertical-align: middle;
     cursor: pointer;

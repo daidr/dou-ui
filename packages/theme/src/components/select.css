@@ -142,7 +142,6 @@
     min-width: 0;
     /* clip inline only: glyphs overflow the trimmed line box vertically */
     overflow-x: clip;
-    line-height: 1;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-box: trim-both cap alphabetic;
@@ -282,7 +281,6 @@
     height: var(--dou-control-height-md);
     padding: 0 8px;
     border-radius: var(--dou-radius-control);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
 

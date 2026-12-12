@@ -46,7 +46,6 @@
     height: var(--dou-tree-row-height);
     padding: 0 var(--dou-tree-padding-x);
     border-radius: var(--dou-radius-control);
-    line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing);

@@ -7,6 +7,12 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.36 · 2026-12-12
+
+### 修复
+
+- **@dou-ui/theme、@dou-ui/code、@dou-ui/editor、@dou-ui/flow、@dou-ui/form-builder**：移除按钮、标签、菜单等控件上多余的 `line-height: 1`，让折叠面板和穿梭框的长标题自然换行，修复穿梭框标题被裁切或盖住列表内容的问题。 ([#578](https://github.com/daidr/dou-ui/pull/578))
+
 ## 0.1.0-alpha.35 · 2026-12-03
 
 ### 修复

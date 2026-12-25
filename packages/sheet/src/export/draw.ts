@@ -4,6 +4,7 @@
  * Plain SVG that design programs read, without `foreignObject`.
  */
 
+import { wrapExportText as wrapLines } from 'dou-ui'
 import type { Component } from 'vue'
 import type { SheetDrawContext, SheetDrawRect, SheetDrawTextOptions } from '../core/cell-type'
 
@@ -102,39 +103,7 @@ export const escapeXML = (text: string) =>
 
 const n = (value: number) => String(Math.round(value * 100) / 100)
 
-/**
- * Breaks text into lines no wider than `width`: at spaces where it can,
- * between any two characters of CJK text, and inside a word too long
- * for a line.
- */
-export function wrapLines(text: string, width: number, measure: (text: string) => number) {
-  const lines: string[] = []
-  for (const paragraph of text.split('\n')) {
-    // words with their space after, and each CJK character on its own
-    const pieces = paragraph.match(/[⺀-鿿豈-﫿＀-￯]|[^\s⺀-鿿豈-﫿＀-￯]+\s*|\s+/g) ?? ['']
-    let line = ''
-    for (const piece of pieces) {
-      const next = line + piece
-      if (!line || measure(next.trimEnd()) <= width) {
-        line = next
-        continue
-      }
-      lines.push(line.trimEnd())
-      line = piece.trimStart()
-    }
-    // a word wider than the line is cut where it fills it
-    while (line && measure(line.trimEnd()) > width && line.length > 1) {
-      let cut = line.length - 1
-      while (cut > 1 && measure(line.slice(0, cut)) > width) cut--
-      lines.push(line.slice(0, cut))
-      line = line.slice(cut)
-    }
-    lines.push(line.trimEnd())
-  }
-  return lines
-}
-
-/** The sheet as an SVG document. */
+export { wrapLines }
 /** The size of the image a drawing makes, in CSS px. */
 export function drawingSize(drawing: SheetDrawing) {
   let width = drawing.headerWidth
@@ -277,7 +246,7 @@ export function drawSheet(drawing: SheetDrawing, measure: MeasureText) {
     const widest =
       single && texts[0]!.length * theme.fontSize <= room
         ? 0
-        : Math.max(...texts.map((t) => measure(t, f)))
+        : texts.reduce((max, t) => Math.max(max, measure(t, f)), 0)
     const blockHeight = texts.length * lineHeight
     const top = look.wrap
       ? y + 4

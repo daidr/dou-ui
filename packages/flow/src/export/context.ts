@@ -1,4 +1,5 @@
 import { ImageOffIcon } from '@dou-ui/icons'
+import { fitExportText as cutText, wrapExportText as wrapText } from 'dou-ui'
 import { h, render, type Component } from 'vue'
 import type { PortAnchor } from '../context'
 import type { Rect } from '../core/model'
@@ -70,64 +71,10 @@ export const escapeXml = (text: string) =>
 
 export const round = (value: number) => Math.round(value * 100) / 100
 
-/** Characters a line may break after, as CSS breaks Chinese, Japanese and Korean text. */
-const WIDE = /[⺀-鿿가-힯豈-﫿︰-﹏＀-￯]/
-const TOKENS = /[⺀-鿿가-힯豈-﫿︰-﹏＀-￯]|[^\s⺀-鿿가-힯豈-﫿︰-﹏＀-￯]+\s*|\s+/g
+export { cutText, wrapText }
 
-/**
- * Lines of text that fit `max`: breaks between words and between wide
- * characters, inside a word only when it alone is too long, and at new lines.
- */
-export function wrapText(text: string, max: number, measure: (text: string) => number): string[] {
-  const out: string[] = []
-  const breakLong = (word: string) => {
-    let line = ''
-    for (const char of word) {
-      if (line && measure(line + char) > max) {
-        out.push(line)
-        line = ''
-      }
-      line += char
-    }
-    return line
-  }
-  for (const paragraph of text.split('\n')) {
-    let line = ''
-    for (const token of paragraph.match(TOKENS) ?? []) {
-      const next = line + token
-      if (!line.trim() || measure(next.trimEnd()) <= max) {
-        line = next
-        if (measure(line.trimEnd()) > max) line = breakLong(line.trimEnd())
-        continue
-      }
-      out.push(line.trimEnd())
-      line = WIDE.test(token) ? token : token.trimStart()
-      if (measure(line.trimEnd()) > max) line = breakLong(line.trimEnd())
-    }
-    out.push(line.trimEnd())
-  }
-  return out
-}
-
-/** Cuts text to fit `max`, with an ellipsis. */
-export function cutText(
-  text: string,
-  max: number,
-  measure: (text: string) => number,
-  /** Ends it with an ellipsis even when it fits: more text follows. */
-  more = false,
-) {
-  if (more) text = text.trimEnd()
-  if (!more && measure(text) <= max) return text
-  let lo = 0
-  let hi = text.length
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (measure(`${text.slice(0, mid)}…`) <= max) lo = mid
-    else hi = mid - 1
-  }
-  return lo ? `${text.slice(0, lo)}…` : ''
-}
+/** Estimate wide characters as square when no canvas is available. */
+const WIDE = /[⺀-鿿가-힯豈-﫿︰-﹏＀-￯\p{Script=Han}]/u
 
 export interface DrawTools {
   /** Makes the context for one node. */
@@ -248,7 +195,7 @@ export function drawTools(
     const lineHeight = options.lineHeight ?? size * 1.5
     const width = (line: string) => measure(line, size, weight)
     let lines = options.nowrap
-      ? [cutText(value.replace(/\s+/g, ' '), area.width, width)]
+      ? [cutText(value.replace(/[ \t\r\n\f]+/g, ' '), area.width, width)]
       : wrapText(value, area.width, width)
     // whole lines that fit, as the box clips them on screen
     const room = Math.max(1, Math.floor((area.height + 0.5) / lineHeight))

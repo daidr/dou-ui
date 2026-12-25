@@ -57,6 +57,24 @@ const parse = (svg: string) => {
 }
 
 describe('wrapLines', () => {
+  it('splits long words before every line break without losing the following text', () => {
+    const word = 'Release2026DouUIRevision123'
+    for (const text of [`${word}发布`, `前${word}中${word}`, `前 ${word} 后`]) {
+      const lines = wrapLines(text, 72, measure)
+      expect(lines.every((line) => measure(line) <= 72)).toBe(true)
+      expect(lines.join('').replaceAll(' ', '')).toBe(text.replaceAll(' ', ''))
+    }
+    expect(wrapLines('容量 128\u00a0GB', 60, measure)).toEqual(['容量', '128\u00a0GB'])
+    expect(wrapLines('123456789📊abcdefg', 100, measure)).toEqual(['123456789', '📊abcdefg'])
+  })
+
+  it('does not remeasure the entire remaining word at every break', () => {
+    const width = vi.fn<typeof measure>(measure)
+    expect(wrapLines('x'.repeat(1000), 100, width)).toEqual(Array(100).fill('x'.repeat(10)))
+    expect(width.mock.calls.length).toBeLessThan(1100)
+    expect(width.mock.calls.reduce((sum, [t]) => sum + t.length, 0)).toBeLessThan(12000)
+  })
+
   it('breaks at spaces, between CJK characters and inside long words', () => {
     expect(wrapLines('one two three', 70, measure)).toEqual(['one two', 'three'])
     expect(wrapLines('上海静安门店', 40, measure)).toEqual(['上海静安', '门店'])
@@ -66,6 +84,19 @@ describe('wrapLines', () => {
 })
 
 describe('drawSheet', () => {
+  it('keeps graphemes intact even when a cell can only fit one code unit', () => {
+    const parts = ['𠮷', 'か\u3099', 'e\u0301', '🇨🇳', '👨‍👩‍👧‍👦', '好']
+    const svg = drawSheet(
+      drawing({
+        cells: [
+          { x: 0, y: 0, width: 26, height: 180, text: parts.join(''), look: look({ wrap: true }) },
+        ],
+      }),
+      measure,
+    )
+    expect([...parse(svg).querySelectorAll('tspan')].map((span) => span.textContent)).toEqual(parts)
+  })
+
   it('draws text, fills and escapes what it writes', () => {
     const svg = drawSheet(
       drawing({

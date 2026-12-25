@@ -77,6 +77,9 @@ const measure = (text: string) => [...text].length * 7
 describe('text layout', () => {
   it('wraps between words and wide characters, and inside a word only when it must', () => {
     expect(wrapText('周末去上海看展', 35, measure)).toEqual(['周末去上海', '看展'])
+    expect(wrapText('容量 128\u00a0GB', 42, measure)).toEqual(['容量', '128\u00a0GB'])
+    expect(wrapText('容量 128\u202fGB', 42, measure)).toEqual(['容量', '128\u202fGB'])
+    expect(wrapText('A👩‍💻B', 7, measure)).toEqual(['A', '👩‍💻', 'B'])
     expect(wrapText('see the show', 50, measure)).toEqual(['see the', 'show'])
     expect(wrapText('abcdefghij', 35, measure)).toEqual(['abcde', 'fghij'])
     expect(wrapText('一\n\n二', 100, measure)).toEqual(['一', '', '二'])
@@ -87,6 +90,9 @@ describe('text layout', () => {
     expect(cutText('票', 35, measure)).toBe('票')
     // more lines follow: an ellipsis even when it fits
     expect(cutText('票 ', 35, measure, true)).toBe('票…')
+    for (const part of ['📊', '𠮷', 'e\u0301', '🇨🇳', '👨‍👩‍👧‍👦']) {
+      expect(cutText(`发布${part}计划`, 28, (t) => t.length * 7)).toBe('发布…')
+    }
   })
 
   it('keeps colors SVG readers know as they are and rejects invalid or unsafe values', () => {
@@ -168,6 +174,22 @@ describe('renderFlowSVG', () => {
       { nodeTypes: [box] },
     )
     expect(svg).toContain('data-test="box"')
+  })
+
+  it('exports non-breaking spaces and whole graphemes in single-line labels', async () => {
+    const box = defineNodeType({
+      type: 'box',
+      draw: (_, draw) =>
+        draw.text('128\u00a0GB', { x: 0, y: 0, width: 100, height: 20 }, { nowrap: true }) +
+        draw.text('A👩‍💻B', { x: 0, y: 20, width: 23, height: 20 }, { size: 10, nowrap: true }),
+    })
+    const svg = await renderFlowSVG(
+      { version: 1, nodes: [{ id: 'x', type: 'box', x: 0, y: 0 }], edges: [] },
+      { nodeTypes: [box] },
+    )
+    expect(svg).toContain('128\u00a0GB')
+    expect(svg).toContain('>A…</tspan>')
+    expect(() => encodeURIComponent(svg)).not.toThrow()
   })
 
   it('says to import the styles when they are not on the page', async () => {

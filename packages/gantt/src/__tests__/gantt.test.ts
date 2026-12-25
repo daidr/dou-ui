@@ -939,6 +939,18 @@ describe('export', () => {
     expect(vm.toCSV({ bom: false }).split('\r\n')[1]).toBe('发布,2026-03-16')
   })
 
+  it('keeps table titles valid for SVG and PNG when the ellipsis lands inside an emoji', async () => {
+    const { wrapper } = setup({
+      columns: [{ key: 'title', width: 136, title: '正式版发布📊计划' }],
+    })
+    await nextTick()
+    const vm = wrapper.findComponent(DouGantt).vm as unknown as GanttExpose
+    const svg = vm.exportSVG({ table: true })
+    expect(() => encodeURIComponent(svg)).not.toThrow()
+    expect(svg).toContain('>正式版发布…<')
+    wrapper.unmount()
+  })
+
   it('draws the chart as SVG, with the plan under the bars', async () => {
     const baseline = [{ id: 'b', start: '2026-03-05', end: '2026-03-11' }]
     const { wrapper } = setup({ baseline })

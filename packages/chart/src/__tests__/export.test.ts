@@ -220,6 +220,50 @@ describe('DouChartMarker', () => {
 })
 
 describe('exporting', () => {
+  it('uses the resolved empty message size, not the raw theme token', async () => {
+    const wrapper = await sized(() => h(DouChartLine, { y: 'a' }), { data: [] })
+    const root = wrapper.get('.dou-chart').element as HTMLElement
+    const empty = wrapper.get('.dou-chart__empty').element as HTMLElement
+    const chart = wrapper.vm as unknown as ChartExpose
+    for (const [token, px] of [
+      ['1rem', '14'],
+      ['calc(1rem + 4px)', '18'],
+      ['16px', '16'],
+    ] as const) {
+      root.style.setProperty('--dou-font-size-sm', token)
+      // happy-dom does not lay out the stylesheet: supply the resolved size.
+      empty.style.fontSize = `${px}px`
+      expect(chart.exportSVG()).toContain(`font-size="${px}"`)
+    }
+    wrapper.unmount()
+  })
+
+  it('measures logarithmically and checks the entire pie label, including its share', async () => {
+    const wrapper = await sized(() => h(DouChartPie, { value: 'a', labels: true }), {
+      legend: false,
+    })
+    const probe = wrapper.get('.dou-chart__measure').element
+    const reads = vi.spyOn(probe, 'getBoundingClientRect').mockImplementation(() => {
+      const text = probe.textContent ?? ''
+      return new DOMRect(0, 0, text.length * 7 + (text.includes('… 60%') ? 15 : 0), 16)
+    })
+    await wrapper.setProps({
+      data: [
+        { m: '👩‍💻'.repeat(100), a: 60 },
+        { m: '其他', a: 40 },
+      ],
+    })
+    await nextTick()
+    const svg = (wrapper.vm as unknown as ChartExpose).exportSVG()
+    const label = svg.match(/>([^<>]*… 60%)</)?.[1]
+    expect(label).toMatch(/^(👩‍💻)+… 60%$/u)
+    expect(reads.mock.calls.length).toBeLessThan(25)
+    expect(reads.mock.results.some(({ value }) => value?.width === label!.length * 7 + 15)).toBe(
+      true,
+    )
+    wrapper.unmount()
+  })
+
   it('gives the chart as an SVG with its text', async () => {
     const wrapper = await sized(() => [
       h(DouChartAxis, { for: 'y', title: '数量' }),

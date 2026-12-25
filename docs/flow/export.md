@@ -15,6 +15,8 @@ const png = await editor.value.exportPNG() // PNG 的 Blob
 
 导出的方法只返回内容，下载可以用 `dou-ui` 的 [`downloadBlob`](../guide/composables#downloadblob)，如上面示例所示。
 
+节点文字换行时会保留不换行空格。例如 `128\u00a0GB` 中的数字和单位只要能放进一行，就会一起换到下一行。支持 `Intl.Segmenter` 的浏览器会把组合重音、旗帜和家庭表情当作一个整体换行或省略；其他浏览器按 Unicode 码点处理。
+
 ## 范围
 
 `range` 决定导出哪一部分，有三种：

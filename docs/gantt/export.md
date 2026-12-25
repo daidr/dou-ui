@@ -13,6 +13,8 @@ ref 上有四个方法：
 - `toCSV(options?)`：返回 CSV 字符串，包含表格的每一列和每个任务，收起的子任务也在内；
 - `print(options?)`：打开浏览器的打印对话框。
 
+导出图片和打印时，过长的表头、单元格文字和条内标题会用省略号截短。浏览器支持 `Intl.Segmenter` 时，组合表情等字符不会被拆开。要保留完整文字，可以导出 CSV。
+
 方法只返回内容，下载由你决定，可以用 `dou-ui` 的 [`downloadBlob`](../guide/composables#downloadblob)：
 
 ```ts

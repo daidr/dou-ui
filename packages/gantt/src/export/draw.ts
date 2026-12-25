@@ -1,4 +1,4 @@
-import type { Tone } from 'dou-ui'
+import { fitExportText as fit, type Tone } from 'dou-ui'
 import { offTime, type WorkCalendar } from '../core/calendar'
 import { arrowPath, roundedPath, routeLink, type BarBox } from '../core/geometry'
 import type { GanttLink, TaskSpan } from '../core/model'
@@ -75,20 +75,6 @@ const escape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 const round = (value: number) => Math.round(value * 100) / 100
-
-/** Cuts a text to fit `max` px, with an ellipsis. */
-function fit(text: string, max: number, measure: (text: string) => number) {
-  if (max <= 0) return ''
-  if (measure(text) <= max) return text
-  let lo = 0
-  let hi = text.length
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (measure(`${text.slice(0, mid)}…`) <= max) lo = mid
-    else hi = mid - 1
-  }
-  return lo ? `${text.slice(0, lo)}…` : ''
-}
 
 /** The time the content covers, widened to whole header cells with one more on either side. */
 export function paddedRange(start: number, end: number, dayWidth: number, weekStart: 0 | 1) {

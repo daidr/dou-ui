@@ -106,6 +106,13 @@
     line-height: var(--dou-chat-input-line-height);
     resize: none;
 
+    @supports (field-sizing: content) {
+      field-sizing: content;
+      min-height: calc(var(--dou-chat-input-min-rows, 1) * 1lh);
+      max-height: calc(var(--dou-chat-input-max-rows, 8) * 1lh);
+      overflow-y: auto;
+    }
+
     &::placeholder {
       color: var(--dou-color-text-tertiary);
       opacity: 1;

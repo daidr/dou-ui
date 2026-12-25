@@ -5,7 +5,6 @@ import {
   getCurrentInstance,
   nextTick,
   onBeforeUnmount,
-  onMounted,
   reactive,
   ref,
   useAttrs,
@@ -18,6 +17,7 @@ import { useFloating } from '../../composables/use-floating'
 import { useLayer } from '../../composables/use-layer'
 import { useThemeScope } from '../../composables/use-theme-scope'
 import { isComposing } from '../../utils/keyboard'
+import { useAutosize } from '../textarea/autosize'
 import { useNamespace } from '../../utils/namespace'
 import { useTeleport } from '../../utils/teleport'
 import { DouButton } from '../button'
@@ -72,21 +72,7 @@ const submittable = computed(
   () => !disabled.value && (props.canSubmit ?? model.value.trim().length > 0),
 )
 
-function resize() {
-  const el = textareaRef.value
-  if (!el) return
-  const style = getComputedStyle(el)
-  const lineHeight = Number.parseFloat(style.lineHeight) || 22
-  const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom)
-  const min = props.minRows * lineHeight + (padding || 0)
-  const max = props.maxRows * lineHeight + (padding || 0)
-  el.style.height = 'auto'
-  const content = el.scrollHeight
-  el.style.height = `${Math.min(Math.max(content, min), max)}px`
-  el.style.overflowY = content > max ? 'auto' : 'hidden'
-}
-watch([model, () => props.minRows, () => props.maxRows], () => nextTick(resize))
-onMounted(resize)
+useAutosize(textareaRef, model, () => ({ minRows: props.minRows, maxRows: props.maxRows }))
 
 // While a reply is generated the button stops it, unless something new
 // has been typed: then it sends, and the app may queue the message.
@@ -465,6 +451,7 @@ defineExpose<ChatInputExpose>({
       v-bind="textareaAttrs"
       :class="ns.e('native')"
       :rows="minRows"
+      :style="{ '--dou-chat-input-min-rows': minRows, '--dou-chat-input-max-rows': maxRows }"
       :placeholder="placeholder ?? t('chat.placeholder')"
       :disabled="disabled"
       :aria-autocomplete="commands.length || mentions.length ? 'list' : undefined"

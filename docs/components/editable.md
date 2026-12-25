@@ -8,7 +8,7 @@
 
 文字和输入框占据同样的位置，进入编辑时周围的内容不会移动，字号和字重沿用外层元素。值为空时显示 `placeholder`。
 
-`multiline` 使用会随内容长高的多行输入框，此时 `Enter` 换行，`Ctrl + Enter`（macOS 上为 `⌘ + Enter`）保存。使用输入法组词时按 `Enter` 不会保存。
+`multiline` 使用多行输入框，编辑中改变容器宽度或字体时，高度会随换行情况调整。此时 `Enter` 换行，`Ctrl + Enter`（macOS 上为 `⌘ + Enter`）保存。使用输入法组词时按 `Enter` 不会保存。
 
 <DocDemo src="editable/basic" />
 

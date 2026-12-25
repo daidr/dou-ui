@@ -14,11 +14,13 @@
 
 <DocDemo src="textarea/autosize" column style="max-width: 420px" />
 
-输入框在隐藏状态下（如折叠面板里）无法测量，显示出来后可调用实例方法 `resizeToContent()` 重新计算。
+容器变宽或变窄、字号改变、字体加载完成或折叠面板重新展开时，输入框会根据换行情况调整高度，无需重新输入。支持 `field-sizing: content` 的浏览器会直接排版，其他浏览器可用实例方法 `resizeToContent()` 手动重测。
 
 ## 字数统计
 
-`showCount` 在右下角显示已输入的字符数；同时设置了 `maxlength` 时显示为 `已输入 / 上限`。统计按用户看到的字符计数，一个 emoji 算一个。
+设置 `showCount` 和原生 `maxlength` 后，右下角显示 `已用容量 / 上限`，与浏览器一样按 UTF-16 码元计数。一个常用汉字或一次换行占 1，`😀` 占 2。`maxlength="4"` 时输入 `😀😀` 就显示 `4 / 4`。
+
+没有上限时只显示字数。组合表情 `👩‍💻` 算一个字；不支持 `Intl.Segmenter` 的浏览器退回按 Unicode 码点计数。[表单](./form) 的字符串 `min`、`max` 校验仍按码点计算，`👩‍💻` 算 3 个码点。
 
 <DocDemo src="textarea/word-count" column style="max-width: 420px" />
 

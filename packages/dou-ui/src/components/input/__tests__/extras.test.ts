@@ -27,11 +27,20 @@ describe('DouInput extras', () => {
     })
     expect(wrapper.get('.dou-input__count').text()).toBe('2 / 10')
     await wrapper.setProps({ modelValue: '上海👍' })
-    expect(wrapper.get('.dou-input__count').text()).toBe('3 / 10')
+    expect(wrapper.get('.dou-input__count').text()).toBe('4 / 10')
+    await wrapper.setProps({ modelValue: '👩‍💻' })
+    expect(wrapper.get('.dou-input__count').text()).toBe('5 / 10')
   })
 
-  it('counts without a limit', () => {
-    const wrapper = mount(DouInput, { props: { modelValue: 'abc', showCount: true } })
+  it('counts graphemes without a limit', () => {
+    const wrapper = mount(DouInput, { props: { modelValue: '👩‍💻🇨🇳e\u0301', showCount: true } })
     expect(wrapper.get('.dou-input__count').text()).toBe('3')
+  })
+
+  it('recognizes zero capacity but does not advertise a limit on number fields', async () => {
+    const wrapper = mount(DouInput, { props: { showCount: true }, attrs: { maxLength: 0 } })
+    expect(wrapper.get('.dou-input__count').text()).toBe('0 / 0')
+    await wrapper.setProps({ type: 'number', modelValue: '12' })
+    expect(wrapper.get('.dou-input__count').text()).toBe('2')
   })
 })

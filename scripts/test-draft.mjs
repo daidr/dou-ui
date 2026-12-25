@@ -1,0 +1,216 @@
+// Run after `bun run gen`: node scripts/test-draft.mjs
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+import { chromium } from 'playwright'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const server = await createServer({
+  configFile: `${root}playground/vite.config.ts`,
+  root: `${root}test/browser`,
+  server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } },
+})
+let browser
+try {
+  await server.listen()
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/draft.html`
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
+  for (const fallback of [false, true]) {
+    const page = await browser.newPage({
+      viewport: { width: 860, height: 860 },
+      hasTouch: !fallback,
+    })
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    if (fallback) {
+      await page.addInitScript(() => {
+        const supports = CSS.supports.bind(CSS)
+        CSS.supports = (...args) => args[0] !== 'field-sizing' && supports(...args)
+      })
+    }
+    await page.goto(url, { timeout: 120000 })
+    await page.locator('input[maxlength]').waitFor()
+    if (fallback)
+      await page.addStyleTag({
+        content: `textarea { field-sizing: fixed !important; }
+          .dou-chat-input__native, .dou-textarea__native { max-height: none !important; }`,
+      })
+    const settled = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame)
+      })
+    const width = async (px) => {
+      await page.locator('main').evaluate((el, w) => (el.style.width = `${w}px`), px)
+      await settled()
+    }
+    const fields = page.locator('textarea:not([maxlength])')
+    const heights = () =>
+      fields.evaluateAll((els) => els.map((el) => [el.clientHeight, el.scrollHeight]))
+    const limited = page.locator('[maxlength]')
+    for (const el of await limited.all()) {
+      await el.focus()
+      await page.keyboard.insertText('😀😀')
+      await page.keyboard.press('a')
+      assert.equal(await el.inputValue(), '😀😀')
+      assert.equal(
+        await el.evaluate((node) =>
+          node.parentElement.querySelector('[class$="__count"]').textContent.trim(),
+        ),
+        '4 / 4',
+      )
+    }
+    await page.locator('.dou-chat-message__toolbar button').first().click()
+    await page.locator('.dou-editable__view').click()
+    await page
+      .locator('.dou-editable__field')
+      .evaluate((el) => el.setSelectionRange(4, 9, 'backward'))
+    await settled()
+    const wide = await heights()
+    assert.equal(wide.length, 4)
+    await width(328)
+    const narrow = await heights()
+    process.stdout.write(
+      `${fallback ? 'fallback' : 'native'}: ${JSON.stringify(wide)} -> ${JSON.stringify(narrow)}\n`,
+    )
+    if (process.env.SHOT) {
+      await page.setViewportSize({ width: 376, height: 830 })
+      await settled()
+      await page.screenshot({ path: `${process.env.SHOT}-${fallback}.png`, fullPage: true })
+      await page.setViewportSize({ width: 860, height: 860 })
+    }
+    for (const [index, [visible, content]] of narrow.entries()) {
+      assert.ok(
+        visible > wide[index][0] && visible >= content,
+        `field ${index}: ${visible}/${content}`,
+      )
+    }
+    await width(760)
+    assert.deepEqual(await heights(), wide)
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const el = document.activeElement
+        return [el.selectionStart, el.selectionEnd, el.selectionDirection]
+      }),
+      [4, 9, 'backward'],
+    )
+
+    await width(358)
+    await page.evaluate(() => {
+      document.body.dataset.douTheme = 'dark'
+      document.body.style.setProperty('--dou-font-size-md', '19px')
+      document.querySelector('main').style.zoom = '2'
+    })
+    await settled()
+    const zoomed = await heights()
+    if (process.env.SHOT)
+      await page.screenshot({ path: `${process.env.SHOT}-zoom-${fallback}.png`, fullPage: true })
+    // Zoomed Chromium can round scrollHeight one CSS pixel above the line box.
+    for (const [visible, content] of zoomed)
+      assert.ok(visible + 1 >= content, `zoomed: ${JSON.stringify(zoomed)}`)
+    await page.evaluate(() => {
+      document.querySelector('main').style.zoom = ''
+      document.body.style.setProperty('--dou-font-size-md', '16px')
+      document.body.style.fontFamily = 'DraftLate, sans-serif'
+    })
+    // Keep the same editor and its focus while updating all four models.
+    const write = async (text) => {
+      await fields.evaluateAll((els, value) => {
+        for (const el of els) {
+          el.value = value
+          el.dispatchEvent(new InputEvent('input', { bubbles: true }))
+        }
+      }, text)
+      await settled()
+    }
+    await write('i'.repeat(65))
+    const early = await heights()
+    await page.evaluate(async () => {
+      const face = new FontFace(
+        'DraftLate',
+        'local("Courier New"),local("DejaVu Sans Mono"),local("Menlo")',
+      )
+      document.fonts.add(face)
+      await face.load()
+    })
+    await settled()
+    const late = await heights()
+    for (const [i, [visible, content]] of late.entries()) {
+      assert.ok(visible > early[i][0] && visible >= content, `font: ${i} ${visible}/${content}`)
+    }
+    await page.evaluate(() => (document.body.style.fontFamily = 'sans-serif'))
+    await settled()
+    assert.deepEqual(await heights(), early)
+    await page.evaluate(() => (document.body.style.fontFamily = 'DraftLate, sans-serif'))
+    await settled()
+    assert.deepEqual(await heights(), late)
+
+    const autosize = page.locator('.dou-textarea.is-autosize')
+    await autosize.evaluate((el) => (el.style.display = 'none'))
+    await settled()
+    await width(760)
+    await autosize.evaluate((el) => (el.style.display = ''))
+    await settled()
+    assert.deepEqual((await heights())[3], early[3])
+    await width(358)
+
+    await write('第一行\n'.repeat(14) + '末行')
+    const capped = await fields.evaluateAll((els) =>
+      els.map((el) => {
+        el.scrollTop = el.scrollHeight
+        return [el.clientHeight, el.scrollTop > 0, getComputedStyle(el).overflowY]
+      }),
+    )
+    assert.deepEqual(capped[0], [8 * 22, true, 'auto'])
+    assert.equal(capped[1][1], false)
+    assert.deepEqual(capped[2], [240, true, 'auto'])
+    assert.deepEqual(capped[3], [4 * 22 + 8, true, 'auto'])
+    await write('回到一行')
+    for (const [visible, content] of await heights()) assert.ok(visible >= content && visible < 40)
+
+    const cdp = await page.context().newCDPSession(page)
+    const compose = (text) =>
+      cdp.send('Input.imeSetComposition', {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      })
+    for (const selector of ['.dou-editable__field', '.dou-chat-input__native']) {
+      const el = page.locator(selector)
+      await el.selectText()
+      const preedit = 'zhongwen'.repeat(6)
+      await compose(preedit)
+      await width(328)
+      assert.equal(await el.inputValue(), preedit)
+      assert.ok(
+        await el.evaluate(
+          (node) => node === document.activeElement && node.clientHeight >= node.scrollHeight,
+        ),
+      )
+      await width(760)
+      await cdp.send('Input.insertText', { text: '中文' })
+      assert.equal(await el.inputValue(), '中文')
+    }
+    await page.context().grantPermissions(['clipboard-write'])
+    for (const el of await limited.all()) {
+      const count = () =>
+        el.evaluate((node) =>
+          node.parentElement.querySelector('[class$="__count"]').textContent.trim(),
+        )
+      await el.fill('')
+      await compose('zhong')
+      assert.equal(await count(), '0 / 4')
+      await cdp.send('Input.insertText', { text: '中' })
+      assert.equal(await count(), '1 / 4')
+      await page.evaluate(() => navigator.clipboard.writeText('😀文超出'))
+      await page.keyboard.press('ControlOrMeta+v')
+      assert.equal(await el.inputValue(), '中😀文')
+      assert.equal(await count(), '4 / 4')
+    }
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+} finally {
+  await browser?.close()
+  await server.close()
+}

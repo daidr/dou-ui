@@ -1,9 +1,12 @@
 import { mount } from '@vue/test-utils'
-import { h, nextTick } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouForm, DouFormItem, DouTextarea } from '../../../index'
 
+const frame = () => new Promise(requestAnimationFrame)
+
 describe('DouTextarea', () => {
+  afterEach(() => vi.unstubAllGlobals())
   it('renders a native textarea with defaults', () => {
     const wrapper = mount(DouTextarea)
     expect(wrapper.classes()).toEqual(expect.arrayContaining(['dou-textarea', 'dou-textarea--md']))
@@ -48,7 +51,7 @@ describe('DouTextarea', () => {
   it('counts characters, with the limit when there is one', async () => {
     const wrapper = mount(DouTextarea, { props: { showCount: true, modelValue: '你好👋' } })
     expect(wrapper.get('.dou-textarea__count').text()).toBe('3')
-    await wrapper.setProps({ modelValue: 'abc' })
+    await wrapper.setProps({ modelValue: '👍🏽🇨🇳e\u0301' })
     expect(wrapper.get('.dou-textarea__count').text()).toBe('3')
     const limited = mount(DouTextarea, {
       props: { showCount: true, modelValue: 'abc' },
@@ -56,9 +59,32 @@ describe('DouTextarea', () => {
     })
     expect(limited.get('.dou-textarea__count').text()).toBe('3 / 100')
     expect(limited.get('textarea').attributes('maxlength')).toBe('100')
+    await limited.setProps({ modelValue: '😀😀\r\n中' })
+    expect(limited.get('.dou-textarea__count').text()).toBe('6 / 100')
   })
 
-  it('grows with the content between the given rows', async () => {
+  it('updates the count as the native limit changes, without truncating the model', async () => {
+    const wrapper = mount(
+      defineComponent({
+        props: { limit: Number },
+        render() {
+          return h(DouTextarea, { modelValue: '😀😀', showCount: true, maxlength: this.limit })
+        },
+      }),
+    )
+    const count = () => wrapper.get('.dou-textarea__count').text()
+    expect(count()).toBe('2')
+    await wrapper.setProps({ limit: 4 })
+    expect(count()).toBe('4 / 4')
+    await wrapper.setProps({ limit: 2 })
+    expect(count()).toBe('4 / 2')
+    expect(wrapper.get('textarea').element.value).toBe('😀😀')
+    await wrapper.setProps({ limit: undefined })
+    expect(count()).toBe('2')
+  })
+
+  it('grows with the content between the given rows in the fallback', async () => {
+    vi.stubGlobal('CSS', { supports: () => false })
     const wrapper = mount(DouTextarea, {
       props: { autosize: { minRows: 2, maxRows: 4 }, modelValue: '' },
       attachTo: document.body,
@@ -117,7 +143,62 @@ describe('DouTextarea', () => {
     wrapper.unmount()
     if (before) Object.defineProperty(proto, 'scrollHeight', before)
     else delete (proto as any).scrollHeight
-    vi.unstubAllGlobals()
+  })
+
+  it('leaves native sizing in charge even after a manual resize', async () => {
+    vi.stubGlobal('CSS', { supports: () => true })
+    const wrapper = mount(DouTextarea, { props: { autosize: true }, attachTo: document.body })
+    wrapper.vm.resizeToContent()
+    await wrapper.setProps({ modelValue: '一\n二' })
+    expect(wrapper.get('textarea').element.style.height).toBe('')
+    wrapper.unmount()
+  })
+
+  it('batches width and font changes, ignores height and stops observing when disabled', async () => {
+    vi.stubGlobal('CSS', { supports: () => false })
+    let notify!: (entries: { target: Element; contentRect: { width: number } }[]) => void
+    const disconnect = vi.fn<() => void>()
+    const observe = vi.fn<(target: Element) => void>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: typeof notify) {
+          notify = callback
+        }
+        observe = observe
+        disconnect = disconnect
+      },
+    )
+    const wrapper = mount(DouTextarea, {
+      props: { autosize: true, rows: 1 },
+      attachTo: document.body,
+    })
+    const target = wrapper.get('textarea').element
+    const read = vi.fn<() => number>(() => 90)
+    Object.defineProperty(target, 'scrollHeight', { get: read })
+    await frame()
+    read.mockClear()
+    const resize = (width: number) => notify([{ target, contentRect: { width } }])
+    resize(400)
+    resize(328)
+    notify([{ target: observe.mock.calls[1]![0], contentRect: { width: 50 } }])
+    await frame()
+    expect(read).toHaveBeenCalledTimes(1)
+    resize(328)
+    await frame()
+    expect(read).toHaveBeenCalledTimes(1)
+    resize(760)
+    await wrapper.setProps({ autosize: false })
+    await frame()
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(target.style.height).toBe('')
+    expect(target.style.overflowY).toBe('')
+    await wrapper.setProps({ autosize: true })
+    await frame()
+    expect(read).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    expect(disconnect).toHaveBeenCalledTimes(2)
   })
 
   it('takes its id and description from a form item', () => {

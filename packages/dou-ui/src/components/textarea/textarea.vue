@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, useAttrs, useTemplateRef, watch } from 'vue'
+import { computed, useAttrs, useTemplateRef } from 'vue'
 import type { StyleValue } from 'vue'
+import { fieldCount } from '../../utils/field-count'
 import { useNamespace } from '../../utils/namespace'
 import { useFormDisabled, useFormItem, useFormReadonly, useFormSize } from '../form/use-form-item'
 import type { TextareaExpose, TextareaProps } from './textarea'
-import { fit, fitLater, sizedByStyle } from './autosize'
+import { useAutosize } from './autosize'
 
 defineOptions({ name: 'DouTextarea', inheritAttrs: false })
 
@@ -42,12 +43,7 @@ const textareaAttrs = computed(() => {
 
 const textareaRef = useTemplateRef<HTMLTextAreaElement>('textarea')
 
-const maxLength = computed(() => {
-  const value = Number(attrs.maxlength ?? attrs.maxLength)
-  return Number.isFinite(value) && value > 0 ? value : undefined
-})
-// Count what a person sees as characters, so an emoji counts once.
-const count = computed(() => [...model.value].length)
+const count = computed(() => fieldCount(model.value, attrs, 'textarea'))
 
 const autosize = computed(() => {
   if (!props.autosize) return null
@@ -75,34 +71,7 @@ const nativeStyle = computed((): StyleValue => {
   }
 })
 
-function measure() {
-  const el = textareaRef.value
-  const range = autosize.value
-  if (!el || !range || !el.isConnected) return null
-  const style = getComputedStyle(el)
-  const lineHeight = Number.parseFloat(style.lineHeight) || 20
-  const padding =
-    (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
-  const min = range.minRows * lineHeight + padding
-  const max = range.maxRows ? range.maxRows * lineHeight + padding : Infinity
-  return { el, min, max }
-}
-
-function resizeToContent() {
-  const field = measure()
-  if (field) fit([field])
-}
-
-// Where the browser sizes fields to their content, the styles do it all.
-// Elsewhere the fields that open together, as in a panel of them, are
-// fitted together, reading the layout once instead of once per field.
-const schedule = () => {
-  if (!sizedByStyle()) fitLater(measure)
-}
-watch([model, () => autosize.value?.minRows, () => autosize.value?.maxRows], () =>
-  nextTick(schedule),
-)
-onMounted(schedule)
+const resizeToContent = useAutosize(textareaRef, model, () => autosize.value)
 
 function onMousedown(event: MouseEvent) {
   if (event.target === textareaRef.value) return
@@ -137,7 +106,7 @@ defineExpose<TextareaExpose>({
       @blur="formItem?.trigger('blur')"
     />
     <span v-if="showCount" :class="ns.e('count')">
-      {{ maxLength ? `${count} / ${maxLength}` : count }}
+      {{ count }}
     </span>
   </span>
 </template>

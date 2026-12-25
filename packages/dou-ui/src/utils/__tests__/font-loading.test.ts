@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { observeText } from '../../components/ellipsis/measure'
 import { useAutosize } from '../../components/textarea/autosize'
 import { useTextMeasure } from '../../composables/use-text-measure'
-import { onFontsLoaded, watchFontStyles } from '../font-loading'
+import { onFontsLoaded, watchFontHost } from '../font-loading'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -30,26 +30,52 @@ it('keeps font events and cleanups local to the owner document', () => {
   stopOther()
 })
 
-it('observes the inheritance chain once per host and releases it with the last style', () => {
+it('isolates errors without silencing subsequent font subscribers', () => {
+  const fonts = new EventTarget()
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+  const error = new Error('watcher failed')
+  const report = vi.fn<(error: unknown) => void>()
+  vi.stubGlobal('reportError', report)
+  const next = vi.fn<() => void>()
+  const stop = onFontsLoaded(document, () => {
+    throw error
+  })
+  const stopNext = onFontsLoaded(document, next)
+  fonts.dispatchEvent(new Event('loadingdone'))
+  expect(report).toHaveBeenCalledWith(error)
+  expect(next).toHaveBeenCalledOnce()
+  stop()
+  stopNext()
+})
+
+it('observes each shared ancestor once and releases it with the last host', () => {
   const host = document.createElement('div')
+  const sibling = document.createElement('div')
   const parent = document.createElement('section')
-  parent.append(host)
+  parent.append(host, sibling)
   document.body.append(parent)
   const observe = vi.spyOn(MutationObserver.prototype, 'observe')
   const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
-  const normal = watchFontStyles(host, document.createElement('span'), null, vi.fn())!
-  const bold = watchFontStyles(host, document.createElement('span'), null, vi.fn())!
-  expect(observe.mock.calls).toEqual([
-    [host, { attributes: true, childList: false }],
-    [parent, { attributes: true, childList: true }],
-    [document.body, { attributes: true, childList: true }],
-    [document.documentElement, { attributes: true, childList: true }],
+  const connect = vi.fn<() => { check: () => void; stop: () => void }>(() => ({
+    check: () => {},
+    stop: () => {},
+  }))
+  const normal = watchFontHost(host, connect)
+  const bold = watchFontHost(host, connect)
+  const other = watchFontHost(sibling, connect)
+  expect(observe.mock.calls.map(([target]) => target)).toEqual([
+    host,
+    parent,
+    document.body,
+    document.documentElement,
+    sibling,
   ])
-  disconnect.mockClear()
-  normal.stop()
+  normal()
   expect(disconnect).not.toHaveBeenCalled()
-  bold.stop()
+  bold()
   expect(disconnect).toHaveBeenCalledOnce()
+  other()
+  expect(disconnect).toHaveBeenCalledTimes(5)
   parent.remove()
 })
 

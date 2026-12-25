@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>字体监听与跨文档迁移</title>
+  <style>
+    main {
+      width: 358px;
+      margin: 16px;
+      font:
+        16px/26px Arial,
+        sans-serif;
+    }
+    iframe {
+      width: 400px;
+      height: 440px;
+    }
+    textarea {
+      field-sizing: fixed !important;
+    }
+  </style>
+  <body data-dou-theme="light">
+    <div id="app"></div>
+    <iframe title="目标文档"></iframe>
+    <script type="module">
+      import { createApp, h, ref, Teleport } from 'vue'
+      import { DouEllipsis, DouNodeGraph, DouSteps, DouTextarea, useTextMeasure } from 'dou-ui'
+      import 'dou-ui/style.css'
+
+      const target = document.querySelector('iframe').contentDocument
+      for (const el of document.querySelectorAll('style')) target.head.append(el.cloneNode(true))
+      target.body.dataset.douTheme = 'light'
+      const moved = ref(false)
+      const value = 'i'.repeat(65)
+      const app = createApp({
+        setup() {
+          const host = ref()
+          const measure = useTextMeasure(host)
+          return () => [
+            h('button', { id: 'move', onClick: () => (moved.value = !moved.value) }, '切换文档'),
+            h('button', { id: 'stop', onClick: () => app.unmount() }, '卸载'),
+            h(Teleport, { to: target.body, disabled: !moved.value }, [
+              h('main', { ref: host }, [
+                h(DouSteps, { items: [{ title: '初始文档' }, { title: '目标文档' }] }),
+                h('p', `Canvas 量宽：${Math.round(measure.value?.(value) ?? 0)} px`),
+                h(DouEllipsis, { expandable: true }, () => value),
+                h(DouTextarea, { autosize: { minRows: 1 }, modelValue: value }),
+                h(DouNodeGraph, { nodes: [{ id: 'a', label: '字体变化' }], edges: [] }),
+              ]),
+            ]),
+          ]
+        },
+      })
+      app.mount('#app')
+    </script>
+  </body>
+</html>

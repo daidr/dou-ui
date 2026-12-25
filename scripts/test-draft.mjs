@@ -217,6 +217,22 @@ try {
     await settled()
     assert.deepEqual(await heights(), original)
 
+    // A media query can switch an already cached subset face without
+    // changing any DOM attribute, container width or sample size.
+    const rule = await page.addStyleTag({
+      content:
+        '@media (max-width: 700px) { body { font-family: DraftCached, Arial, sans-serif !important } }',
+    })
+    await page.setViewportSize({ width: 640, height: 860 })
+    await settled()
+    assert.deepEqual(await heights(), cached)
+    if (process.env.SHOT && fallback)
+      await page.screenshot({ path: `${process.env.SHOT}-media.png`, fullPage: true })
+    await page.setViewportSize({ width: 860, height: 860 })
+    await settled()
+    assert.deepEqual(await heights(), original)
+    await rule.evaluate((el) => el.remove())
+
     // The editor ref survives a move and a detached frame. Both times a
     // font switch on the new ancestor must still reach the same field.
     await autosize.evaluate((el) => {
@@ -294,10 +310,82 @@ try {
       assert.equal(await el.inputValue(), '中😀文')
       assert.equal(await count(), '4 / 4')
     }
+    if (fallback) await checkMigration(page, new URL('font-host.html', url).href, settled)
     assert.deepEqual(errors, [])
     await page.close()
   }
 } finally {
   await browser?.close()
   await server.close()
+}
+
+async function checkMigration(page, url, settled) {
+  await page.addInitScript(() => {
+    window.subscriptions = new Set()
+    for (const method of ['addEventListener', 'removeEventListener']) {
+      const original = document.fonts[method].bind(document.fonts)
+      document.fonts[method] = (type, fn, ...args) => {
+        if (type === 'loadingdone') {
+          if (method === 'addEventListener') window.subscriptions.add(fn)
+          else window.subscriptions.delete(fn)
+        }
+        return original(type, fn, ...args)
+      }
+    }
+  })
+  await page.goto(url, { timeout: 90000 })
+  const counts = () =>
+    page.evaluate(() => [window.subscriptions.size, frames[0].subscriptions.size])
+  const move = page.locator('#move')
+  const field = page.locator('textarea')
+  await move.waitFor()
+  await settled()
+  assert.deepEqual(await counts(), [1, 0])
+  const originalWidth = await page.locator('main p').textContent()
+  const originalHeight = await field.evaluate((el) => el.clientHeight)
+  await move.click()
+  await settled()
+  assert.deepEqual(await counts(), [0, 1])
+  const frame = page.frameLocator('iframe')
+  await frame.locator('main').evaluate(async (el) => {
+    const doc = el.ownerDocument
+    const face = new doc.defaultView.FontFace(
+      'FrameLate',
+      'local("Courier New"),local("Menlo"),local("DejaVu Sans Mono")',
+    )
+    el.style.fontFamily = 'FrameLate,Arial,sans-serif'
+    doc.fonts.add(face)
+    await face.load()
+    await doc.fonts.ready
+  })
+  await settled()
+  assert.notEqual(await frame.locator('main p').textContent(), originalWidth)
+  assert.equal(await frame.locator('.is-truncated').count(), 1)
+  const [height, content] = await frame
+    .locator('textarea')
+    .evaluate((el) => [el.clientHeight, el.scrollHeight])
+  assert.ok(height > originalHeight && height >= content)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-frame.png` })
+  await move.click()
+  await settled()
+  assert.deepEqual(await counts(), [1, 0])
+  assert.equal(await field.evaluate((el) => el.clientHeight), originalHeight)
+  assert.equal(await page.locator('main p').textContent(), originalWidth)
+  assert.equal(await page.locator('.is-truncated').count(), 0)
+  const reads = await field.evaluate(async (el) => {
+    let count = 0
+    const read = window.getComputedStyle
+    window.getComputedStyle = (node, ...args) => {
+      if (node === el) count++
+      return read(node, ...args)
+    }
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame)
+    window.getComputedStyle = read
+    return count
+  })
+  assert.equal(reads, 1)
+  await page.locator('#stop').click()
+  await settled()
+  assert.deepEqual(await counts(), [0, 0])
 }

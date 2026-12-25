@@ -2,7 +2,7 @@
 import { CheckIcon, CloseIcon } from '@dou-ui/icons'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DouTooltip } from '../tooltip'
-import { onFontsLoaded } from '../../utils/font-loading'
+import { onFontsLoaded, watchFontHost } from '../../utils/font-loading'
 import { useNamespace } from '../../utils/namespace'
 import { useLocale } from '../config-provider/use-config'
 import type { StepItem, StepStatus, StepsProps, StepsSlots } from './steps'
@@ -140,7 +140,11 @@ onMounted(() => {
     mutations = new MutationObserver(onChange)
     mutations.observe(root.value, { childList: true, characterData: true, subtree: true })
   }
-  if (root.value) stopFonts = onFontsLoaded(root.value.ownerDocument, remeasure)
+  if (root.value)
+    stopFonts = watchFontHost(root.value, (doc) => {
+      if (stopFonts) remeasure()
+      return { stop: onFontsLoaded(doc, remeasure) }
+    })
 })
 watch(
   () => [props.direction, props.size],

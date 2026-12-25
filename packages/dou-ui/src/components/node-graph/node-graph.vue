@@ -2,7 +2,7 @@
 import { FlagIcon, FocusIcon, InfoIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { CSSProperties } from 'vue'
-import { onFontsLoaded } from '../../utils/font-loading'
+import { onFontsLoaded, watchFontHost } from '../../utils/font-loading'
 import { useNamespace } from '../../utils/namespace'
 import { OnlyChild } from '../../utils/only-child'
 import { useLocale } from '../config-provider/use-config'
@@ -504,9 +504,19 @@ onMounted(() => {
   }
   // Node widths are fixed once laid out, so a late web font would not
   // resize them: measure again whenever fonts finish loading.
-  const doc = rootRef.value!.ownerDocument
-  doc.fonts?.ready.then(measure)
-  stopFonts = onFontsLoaded(doc, scheduleMeasure)
+  stopFonts = watchFontHost(rootRef.value!, (doc) => {
+    let active = true
+    void doc.fonts?.ready.then(() => {
+      if (active) measure()
+    })
+    const stop = onFontsLoaded(doc, scheduleMeasure)
+    return {
+      stop() {
+        active = false
+        stop()
+      },
+    }
+  })
 })
 onBeforeUnmount(() => {
   stopFonts?.()

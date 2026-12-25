@@ -1,9 +1,10 @@
 import { computed, watch, type Ref } from 'vue'
-import { onFontsLoaded, watchFontStyles } from '../../utils/font-loading'
+import { onFontsLoaded, watchFontHost } from '../../utils/font-loading'
 import type { TextareaAutosize } from './textarea'
 
 type Measure = () => { el: HTMLTextAreaElement; min: number; max: number; border: number } | null
 const px = (v: string) => Number.parseFloat(v) || 0
+const fitted = new WeakMap<HTMLTextAreaElement, string>()
 
 // Read the metrics, collapse all fields, then read all scroll heights before
 // writing any heights. In particular, a panel of fields opens in one pass.
@@ -19,6 +20,7 @@ function fit(measures: Iterable<Measure>) {
     el.style.height = `${Math.min(Math.max(content, min), max) + border}px`
     // An editor without a row limit can still have a CSS max-height.
     el.style.overflowY = content > max || max === Infinity ? 'auto' : 'hidden'
+    fitted.set(el, el.style.cssText)
   })
 }
 
@@ -103,7 +105,6 @@ function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => b
     typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver((entries) => {
-          styles?.reconnect()
           for (const entry of entries) {
             if (entry.target === el) {
               // Padding and borders change the available area even when the
@@ -119,26 +120,27 @@ function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => b
             layout.schedule(measure)
           }
         })
-  const resize = () => layout.schedule(measure)
   // A font switch can affect only characters outside the sample. Keep the
   // draft out of the probe and ignore our own height and overflow writes.
-  const styles = watchFontStyles(el, sample, observer, () => {
-    if (fontChanged()) resize()
-  })
   if (observer) {
     observer.observe(el)
     observer.observe(sample)
-  } else doc.defaultView?.addEventListener('resize', resize)
-  return () => {
-    styles?.stop()
-    observer?.disconnect()
-    if (!observer) doc.defaultView?.removeEventListener('resize', resize)
-    clip.remove()
-    el.removeEventListener('input', input)
-    layout.remove(measure)
-    queue.delete(measure)
-    el.style.height = ''
-    el.style.overflowY = ''
+  }
+  return {
+    check(styleTarget?: HTMLElement) {
+      if (styleTarget === el && fitted.get(el) === el.style.cssText) return
+      if (!observer || fontChanged()) layout.schedule(measure)
+    },
+    stop() {
+      observer?.disconnect()
+      fitted.delete(el)
+      clip.remove()
+      el.removeEventListener('input', input)
+      layout.remove(measure)
+      queue.delete(measure)
+      el.style.height = ''
+      el.style.overflowY = ''
+    },
   }
 }
 
@@ -171,7 +173,12 @@ export function useAutosize(
   watch(
     active,
     (el, _, cleanup) => {
-      if (el) cleanup(observe(el, measure, () => fontKey(getComputedStyle(el)) !== measuredFont))
+      if (el)
+        cleanup(
+          watchFontHost(el, () =>
+            observe(el, measure, () => fontKey(getComputedStyle(el)) !== measuredFont),
+          ),
+        )
     },
     { flush: 'post' },
   )

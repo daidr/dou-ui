@@ -1,5 +1,5 @@
 import { shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { onFontsLoaded, watchFontStyles } from '../utils/font-loading'
+import { onFontsLoaded, watchFontHost } from '../utils/font-loading'
 
 // One resize observer and one font subscription per document, including for grids
 // with several text styles. Neither depends on the number of rows or cells.
@@ -16,17 +16,12 @@ function createObserver(doc: Document) {
   // A unicode-range face can load without changing the sample's width.
   const refresh = () => probes.forEach((update) => update())
   const stopFonts = onFontsLoaded(doc, refresh)
-  return (host: HTMLElement, probe: HTMLElement, update: (force?: boolean) => void) => {
-    const styles = watchFontStyles(host, probe, observer, update)
-    probes.set(probe, () => {
-      styles?.reconnect()
-      update(true)
-    })
+  return (probe: HTMLElement, update: (force?: boolean) => void) => {
+    probes.set(probe, () => update(true))
     observer?.observe(probe)
     // Parent onMounted callbacks can export a sheet before the first resize.
     update()
     return () => {
-      styles?.stop()
       observer?.unobserve(probe)
       probes.delete(probe)
       if (!probes.size) {
@@ -47,47 +42,53 @@ export function useTextMeasure(
     () => toValue(target),
     (el, _, cleanup) => {
       if (!el) return
-      const doc = el.ownerDocument
-      let context: CanvasRenderingContext2D | null
-      try {
-        context = doc.createElement('canvas').getContext('2d')
-      } catch {
-        return
-      }
-      if (!context) return
-      // Never contribute to scroll extents, even in a very narrow viewport.
-      const box = doc.createElement('span')
-      box.setAttribute('aria-hidden', 'true')
-      box.style.cssText =
-        'position:absolute;inset:0 auto auto 0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none'
-      const probe = doc.createElement('span')
-      probe.style.cssText = 'display:block;width:max-content;white-space:pre;line-height:1'
-      Object.assign(probe.style, style)
-      probe.textContent = '0123456789.-+EeWi发布'
-      box.append(probe)
-      el.append(box)
-      let previous = ''
-      const update = (force = false) => {
-        const font = doc.defaultView?.getComputedStyle(probe)
-        if (!font) return
-        // `font` can be empty with e.g. font-variant-numeric: tabular-nums.
-        const shorthand = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
-        const spacing = font.letterSpacing === 'normal' ? '0px' : font.letterSpacing
-        const key = `${shorthand} ${spacing}`
-        if (!force && previous === key) return
-        previous = key
-        context.font = shorthand
-        context.letterSpacing = spacing
-        measure.value = (text) => context.measureText(text).width
-      }
-      let observe = observers.get(doc)
-      if (!observe) observers.set(doc, (observe = createObserver(doc)))
-      const stop = observe(el, probe, update)
-      cleanup(() => {
-        stop()
-        box.remove()
-        measure.value = undefined
-      })
+      cleanup(
+        watchFontHost(el, (doc) => {
+          let context: CanvasRenderingContext2D | null
+          try {
+            context = doc.createElement('canvas').getContext('2d')
+          } catch {
+            return
+          }
+          if (!context) return
+          // Never contribute to scroll extents, even in a very narrow viewport.
+          const box = doc.createElement('span')
+          box.setAttribute('aria-hidden', 'true')
+          box.style.cssText =
+            'position:absolute;inset:0 auto auto 0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none'
+          const probe = doc.createElement('span')
+          probe.style.cssText = 'display:block;width:max-content;white-space:pre;line-height:1'
+          Object.assign(probe.style, style)
+          probe.textContent = '0123456789.-+EeWi发布'
+          box.append(probe)
+          el.append(box)
+          let previous = ''
+          const update = (force = false) => {
+            const font = doc.defaultView?.getComputedStyle(probe)
+            if (!font) return
+            // `font` can be empty with e.g. font-variant-numeric: tabular-nums.
+            const shorthand = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
+            const spacing = font.letterSpacing === 'normal' ? '0px' : font.letterSpacing
+            const key = `${shorthand} ${spacing}`
+            if (!force && previous === key) return
+            previous = key
+            context.font = shorthand
+            context.letterSpacing = spacing
+            measure.value = (text) => context.measureText(text).width
+          }
+          let observe = observers.get(doc)
+          if (!observe) observers.set(doc, (observe = createObserver(doc)))
+          const stop = observe(probe, update)
+          return {
+            check: () => update(),
+            stop() {
+              stop()
+              box.remove()
+              measure.value = undefined
+            },
+          }
+        }),
+      )
     },
     { immediate: true, flush: 'sync' },
   )

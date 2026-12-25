@@ -1,4 +1,4 @@
-import { onFontsLoaded } from '../../utils/font-loading'
+import { onFontsLoaded, watchFontHost } from '../../utils/font-loading'
 
 interface Measurement {
   el: HTMLElement
@@ -92,13 +92,19 @@ function createQueue(doc: Document) {
 }
 
 export function observeText(item: Measurement) {
-  measure([item])
-  const doc = item.el.ownerDocument
-  if (!doc.defaultView) return
-  let observe = queues.get(doc)
-  if (!observe) {
-    observe = createQueue(doc)
-    queues.set(doc, observe)
+  if (!item.el.ownerDocument.defaultView) {
+    measure([item])
+    return
   }
-  return observe(item)
+  let schedule: (() => void) | undefined
+  const stop = watchFontHost(item.el, (doc) => {
+    measure([item])
+    if (!doc.defaultView) return
+    let observe = queues.get(doc)
+    if (!observe) queues.set(doc, (observe = createQueue(doc)))
+    const binding = observe(item)
+    schedule = binding.schedule
+    return binding
+  })
+  return { schedule: () => schedule?.(), stop }
 }

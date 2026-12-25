@@ -1360,6 +1360,7 @@ function cellView(
       if (right === b.right) cls += ' is-edge-right'
     }
     if (row === active.value.row && col === active.value.col) cls += ' is-active'
+    if (row === editing.value?.row && col === editing.value.col) cls += ' is-editing'
   }
   const view: CellView = { col, text, cls, css }
   if (render) {
@@ -1513,13 +1514,14 @@ const memoBase = computed(() => [
   compared.value,
 ])
 
-/** The selection as it touches one row. */
+/** The selection and the open editor as they touch one row. */
 function rowMarks(row: number) {
   let key = ''
   for (const b of selectedBounds.value)
     if (row >= b.top && row <= b.bottom)
       key += `${b.left},${b.right},${+(row === b.top)}${+(row === b.bottom)};`
   if (row === active.value.row) key += `@${active.value.col}`
+  if (row === editing.value?.row) key += `!${editing.value.col}`
   return key
 }
 
@@ -4011,7 +4013,7 @@ function fitSize(axis: SheetAxisName, index: number): number | undefined {
       const input = line?.[index]
       if (isBlank(input)) continue
       const cell = cellOf(input)
-      const style = effectiveStyle(cell?.style, looks.value.lookAt(row, index))
+      const style = effectiveStyle(cell?.style, looks.value.layoutAt(row, index))
       const measure = faces[style?.face ?? 0]!.value
       if (!measure) return undefined
       const value = shownValue(valueOf(input), resultAt, row, index)
@@ -4030,7 +4032,7 @@ function fitSize(axis: SheetAxisName, index: number): number | undefined {
   line.forEach((input, col) => {
     const cell = cellOf(input)
     if (!cell || isBlank(input)) return
-    const style = effectiveStyle(cell.style, looks.value.lookAt(index, col))
+    const style = effectiveStyle(cell.style, looks.value.layoutAt(index, col))
     if (!style?.wrap) return
     probe.className = `dou-sheet__probe ${style.cls}`
     probe.style.width = `${cols.value.size(col) - 17}px`

@@ -513,7 +513,7 @@
 
   /* The editor and grid can wrap at different line heights. Do not leave a
    * second copy of the last lines visible below the open editor. */
-  .dou-sheet.is-editing .dou-sheet__cell.is-active.is-wrap .dou-sheet__text {
+  .dou-sheet__cell.is-editing.is-wrap .dou-sheet__text {
     opacity: 0;
   }
 

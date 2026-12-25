@@ -45,6 +45,7 @@ const book = shallowRef<SheetWorkbook>({
                 { value: '12345678901234567890', style: 'strong' },
                 { value: 'Automatic wrapping in a narrow cell', style: 'wrap' },
               ],
+              [{ value: 'Visible', style: 'wrap' }],
             ]
           : [
               [12345678901, -12345678901, 1.234567891, -1.23456e-12, 1.23456e23, -12345678901],
@@ -72,6 +73,7 @@ createApp({
     }
     onMounted(() => {
       if (!details) return
+      window.addEventListener('select-other', () => sheet.value!.select('A2'))
       const output = document.getElementById('sheet')!.dataset
       output.first = read()
       requestAnimationFrame(() =>

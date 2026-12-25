@@ -109,6 +109,30 @@ try {
   const family = 'Cached, Arial, sans-serif'
   const switched = await layout(null, family)
   assert.deepEqual(await layout(null, options.family), original)
+  // Move the mounted components without replacing their template refs.
+  await page.evaluate(() => {
+    const target = document.createElement('div')
+    target.id = 'target'
+    target.style.fontFamily = 'var(--dou-font-family)'
+    document.body.append(target)
+    target.append(document.querySelector('main'))
+  })
+  assert.deepEqual(await layout(), original)
+  await page
+    .locator('#target')
+    .evaluate((target, value) => target.style.setProperty('--dou-font-family', value), family)
+  assert.deepEqual(await layout(), switched, 'font change on the new ancestor after moving')
+  await page.evaluate(async () => {
+    const main = document.querySelector('main')
+    main.remove()
+    await new Promise(requestAnimationFrame)
+    document.querySelector('#target').append(main)
+  })
+  assert.deepEqual(await layout(), switched)
+  await page
+    .locator('#target')
+    .evaluate((target) => target.style.removeProperty('--dou-font-family'))
+  assert.deepEqual(await layout(), original, 'ancestor observation resumes after reattachment')
   await open({ ...options, family })
   assert.deepEqual(switched, await layout(), 'preloaded font with unchanged sample width')
   assert.equal(switched.outside.length, original.outside.length - 2)
@@ -148,7 +172,17 @@ try {
       firstBox,
       'editor opens with its final font and wrap',
     )
+    if (col === 3) {
+      await page.evaluate(() => window.dispatchEvent(new Event('select-other')))
+      const selected = page.locator('.dou-sheet__cell.is-active .dou-sheet__text')
+      assert.equal(await selected.textContent(), 'Visible')
+      assert.equal(await selected.evaluate((el) => getComputedStyle(el).opacity), '1')
+      assert.deepEqual(await editor.boundingBox(), firstBox)
+      const underlying = page.locator('.dou-sheet__text').filter({ hasText: 'Automatic wrapping' })
+      assert.equal(await underlying.evaluate((el) => getComputedStyle(el).opacity), '0')
+    }
     await page.keyboard.press('Escape')
+    assert.equal(await page.locator('.dou-sheet__cell.is-editing').count(), 0)
   }
   assert.deepEqual(errors, [])
   process.stdout.write('PASS Sheet, Gantt, Scheduler and Dashboard font changes\n')

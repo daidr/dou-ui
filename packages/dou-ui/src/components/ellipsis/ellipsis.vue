@@ -29,6 +29,7 @@ const ns = useNamespace('ellipsis')
 const scopeAttrs = useScopeAttrs({ claim: true })
 const { t } = useLocale()
 const textRef = useTemplateRef<HTMLElement>('text')
+const contentRef = useTemplateRef<HTMLElement>('content')
 const sampleRef = useTemplateRef<HTMLElement>('sample')
 
 const innerExpanded = ref(false)
@@ -45,6 +46,7 @@ watch(
   [textRef, sampleRef],
   ([el, sample], _, cleanup) => {
     if (!el || !sample) return
+    syncSample()
     observation = observeText({
       el,
       sample,
@@ -61,7 +63,16 @@ watch(
   { flush: 'post' },
 )
 
+// Mirror only the slot's plain text, never the toggle or another instance of
+// the slot. CSS generated content keeps it out of selection and textContent.
+function syncSample() {
+  const sample = sampleRef.value
+  const text = contentRef.value?.textContent ?? ''
+  if (sample && sample.dataset.text !== text) sample.dataset.text = text
+}
+
 function scheduleMeasure() {
+  syncSample()
   observation?.schedule()
 }
 
@@ -105,9 +116,9 @@ defineExpose<EllipsisExpose>({
             {{ expanded ? t('ellipsis.collapse') : t('ellipsis.expand') }}
           </slot>
         </button>
-        <slot />
+        <span ref="content"><slot /></span>
+        <span aria-hidden="true" :class="ns.e('probe')"><span ref="sample" /></span>
       </span>
-      <span aria-hidden="true" :class="ns.e('probe')"><span ref="sample" /></span>
     </component>
     <template #content>
       <slot name="tooltip"><slot /></slot>

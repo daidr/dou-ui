@@ -51,8 +51,8 @@ function createQueue(doc: Document) {
   }
 
   // A clamped box can keep its size while its scrollHeight changes. Observe
-  // an inherited sample for cached fonts, and listen for late glyphs that
-  // aren't in the sample. Share both observers within the owner document.
+  // the unclamped line breaks of this text: cached unicode-range faces
+  // can affect only one script and don't fire a font loading event.
   const observer =
     view.ResizeObserver &&
     new view.ResizeObserver((entries) => {

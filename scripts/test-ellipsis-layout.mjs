@@ -35,12 +35,16 @@ try {
   }
   await checkFont(false)
   await page.evaluate(async () => {
-    const font = new FontFace(
-      'Late',
-      'local(Consolas), local(Menlo), local("DejaVu Sans Mono"), local("Courier New")',
-    )
+    const source = 'local(Consolas), local(Menlo), local("DejaVu Sans Mono"), local("Courier New")'
+    const font = new FontFace('Late', source)
     document.fonts.add(font)
     await font.load()
+    const subset = new FontFace('Cyrillic', source, {
+      unicodeRange: 'U+0400-04FF',
+      // Keep the second word narrow enough even with a wider monospace fallback.
+      sizeAdjust: '90%',
+    })
+    document.fonts.add(await subset.load())
     await document.fonts.ready
   })
   await checkFont(true)
@@ -48,6 +52,26 @@ try {
   await page.locator('#mount').click()
   await settle()
   assert.equal(await page.locator('#early .is-truncated').count(), 1)
+  // Only the Cyrillic glyphs change. No Vue updates, resize or font loads.
+  const subset = page.locator('#subset')
+  for (const cut of [false, true, false, true, false]) {
+    await subset.evaluate(
+      (el, fallback) => (el.style.fontFamily = fallback ? 'Arial, sans-serif' : ''),
+      cut,
+    )
+    await settle()
+    const body = subset.locator('.dou-ellipsis__text').last()
+    assert.deepEqual(await body.evaluate((el) => [el.clientHeight, el.scrollHeight]), [
+      52,
+      cut ? 78 : 52,
+    ])
+    assert.equal(await subset.locator('.is-truncated').count(), cut ? 2 : 0)
+    assert.equal(await subset.getByRole('button').count(), Number(cut))
+    assert.equal(
+      await subset.locator('.dou-ellipsis').last().getAttribute('tabindex'),
+      cut ? '0' : null,
+    )
+  }
   await toggle.press('Enter')
   await settle()
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true')

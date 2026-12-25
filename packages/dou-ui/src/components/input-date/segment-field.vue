@@ -613,71 +613,73 @@ defineExpose({
       @mousedown="onFieldMousedown"
       @focusout="onFocusout"
     >
-      <button
-        v-if="picker"
-        type="button"
-        tabindex="-1"
-        :class="[ns.e('icon'), ns.e('toggle')]"
-        :aria-label="t(isTime ? 'inputDate.openTime' : 'inputDate.openCalendar')"
-        aria-haspopup="dialog"
-        :aria-expanded="open"
-        :aria-controls="rendered ? panelId : undefined"
-        :disabled="disabled || readonly"
-        @mousedown.prevent
-        @click="toggle"
-      >
-        <component :is="icon" />
-      </button>
-      <component :is="icon" v-else :class="ns.e('icon')" />
-      <template v-for="(_, field) in fields" :key="field">
-        <ArrowRightIcon v-if="field === 1" :class="ns.e('separator')" />
-        <span :class="ns.e('value')">
-          <template v-for="(part, index) in parts" :key="index">
-            <span
-              v-if="part.type === 'literal'"
-              :class="ns.e('literal')"
-              aria-hidden="true"
-              v-text="part.text"
-            />
-            <span
-              v-else
-              data-segment
-              :data-field="field"
-              :data-type="part.type"
-              :class="[
-                ns.e('segment'),
-                ns.m(part.type),
-                ns.is('placeholder', text(field, part.type) === null),
-              ]"
-              role="spinbutton"
-              :tabindex="disabled ? undefined : 0"
-              :contenteditable="editable ? 'true' : undefined"
-              :inputmode="part.type === 'meridiem' ? 'text' : 'numeric'"
-              spellcheck="false"
-              autocorrect="off"
-              autocapitalize="off"
-              enterkeyhint="next"
-              :aria-label="segmentLabel(field, part.type)"
-              :aria-valuenow="fields[field]?.[part.type] ?? undefined"
-              :aria-valuemin="segmentBounds(field, part.type)[0]"
-              :aria-valuemax="segmentBounds(field, part.type)[1]"
-              :aria-valuetext="text(field, part.type) ?? t('inputDate.empty')"
-              :aria-invalid="invalid || undefined"
-              :aria-readonly="readonly || undefined"
-              :aria-disabled="disabled || undefined"
-              :aria-required="formItem?.required.value || undefined"
-              :aria-keyshortcuts="picker ? 'Alt+ArrowDown' : undefined"
-              v-text="text(field, part.type) ?? t(`inputDate.placeholders.${part.type}`)"
-              @keydown="onKeydown($event, field, part.type)"
-              @beforeinput="onBeforeinput($event as InputEvent, field, part.type)"
-              @compositionend="onCompositionend($event, field, part.type)"
-              @paste="onPaste($event, field)"
-              @focus="onSegmentFocus(field, part.type)"
-              @blur="onSegmentBlur"
-            />
-          </template>
+      <span :class="ns.e('fields')">
+        <span v-for="(_, field) in fields" :key="field" :class="ns.e('endpoint')">
+          <ArrowRightIcon v-if="field === 1" :class="ns.e('separator')" aria-hidden="true" />
+          <button
+            v-else-if="picker"
+            type="button"
+            tabindex="-1"
+            :class="[ns.e('icon'), ns.e('toggle')]"
+            :aria-label="t(isTime ? 'inputDate.openTime' : 'inputDate.openCalendar')"
+            aria-haspopup="dialog"
+            :aria-expanded="open"
+            :aria-controls="rendered ? panelId : undefined"
+            :disabled="disabled || readonly"
+            @mousedown.prevent
+            @click="toggle"
+          >
+            <component :is="icon" />
+          </button>
+          <component :is="icon" v-else :class="ns.e('icon')" />
+          <span :class="ns.e('value')">
+            <template v-for="(part, index) in parts" :key="index">
+              <span
+                v-if="part.type === 'literal'"
+                :class="ns.e('literal')"
+                aria-hidden="true"
+                v-text="part.text"
+              />
+              <span
+                v-else
+                data-segment
+                :data-field="field"
+                :data-type="part.type"
+                :class="[
+                  ns.e('segment'),
+                  ns.m(part.type),
+                  ns.is('placeholder', text(field, part.type) === null),
+                ]"
+                role="spinbutton"
+                :tabindex="disabled ? undefined : 0"
+                :contenteditable="editable ? 'true' : undefined"
+                :inputmode="part.type === 'meridiem' ? 'text' : 'numeric'"
+                spellcheck="false"
+                autocorrect="off"
+                autocapitalize="off"
+                enterkeyhint="next"
+                :aria-label="segmentLabel(field, part.type)"
+                :aria-valuenow="fields[field]?.[part.type] ?? undefined"
+                :aria-valuemin="segmentBounds(field, part.type)[0]"
+                :aria-valuemax="segmentBounds(field, part.type)[1]"
+                :aria-valuetext="text(field, part.type) ?? t('inputDate.empty')"
+                :aria-invalid="invalid || undefined"
+                :aria-readonly="readonly || undefined"
+                :aria-disabled="disabled || undefined"
+                :aria-required="formItem?.required.value || undefined"
+                :aria-keyshortcuts="picker ? 'Alt+ArrowDown' : undefined"
+                v-text="text(field, part.type) ?? t(`inputDate.placeholders.${part.type}`)"
+                @keydown="onKeydown($event, field, part.type)"
+                @beforeinput="onBeforeinput($event as InputEvent, field, part.type)"
+                @compositionend="onCompositionend($event, field, part.type)"
+                @paste="onPaste($event, field)"
+                @focus="onSegmentFocus(field, part.type)"
+                @blur="onSegmentBlur"
+              />
+            </template>
+          </span>
         </span>
-      </template>
+      </span>
       <button
         v-if="showClear"
         type="button"

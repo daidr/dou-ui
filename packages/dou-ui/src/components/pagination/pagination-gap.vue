@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
-import { useCoarsePointer } from '../../utils/media'
 import { useNamespace } from '../../utils/namespace'
 import { useLocale } from '../config-provider/use-config'
 import { DouVirtualList } from '../virtual-list'
@@ -16,12 +15,10 @@ const props = defineProps<{
   to: number
   /** Start the cursor next to the current page: at the end for a gap before it. */
   before: boolean
+  row: number
 }>()
 const emit = defineEmits<{ pick: [page: number] }>()
 
-// rows are taller for fingers, like menu items
-const coarse = useCoarsePointer()
-const row = computed(() => (coarse.value ? 40 : 32))
 const VISIBLE = 8
 
 const ns = useNamespace('pagination')
@@ -83,6 +80,7 @@ defineExpose({ focus: () => boxRef.value?.focus({ preventScroll: true }) })
   >
     <DouVirtualList
       ref="list"
+      :tabindex="undefined"
       :items="items"
       :item-size="row"
       :height="Math.min(length, VISIBLE) * row"

@@ -329,6 +329,11 @@ function compact(context) {
 async function checkMigration(page, url, settled) {
   await page.addInitScript(() => {
     window.subscriptions = new Set()
+    // ResizeObserver loop errors are window events, not Playwright pageerrors.
+    window.resizeErrors = []
+    window.addEventListener('error', (event) => {
+      if (event.message?.includes('ResizeObserver')) window.resizeErrors.push(event.message)
+    })
     for (const method of ['addEventListener', 'removeEventListener']) {
       const original = document.fonts[method].bind(document.fonts)
       document.fonts[method] = (type, fn, ...args) => {
@@ -343,6 +348,8 @@ async function checkMigration(page, url, settled) {
   await page.goto(url, { timeout: 90000 })
   const counts = () =>
     page.evaluate(() => [window.subscriptions.size, frames[0].subscriptions.size])
+  const resizeErrors = () =>
+    page.evaluate(() => [...window.resizeErrors, ...frames[0].resizeErrors])
   const move = page.locator('#move')
   const field = page.locator('textarea')
   await move.waitFor()
@@ -464,7 +471,7 @@ async function checkMigration(page, url, settled) {
       { unicodeRange: 'U+0456' },
     )
     target.document.fonts.add(await face.load())
-    window.startDetached()
+    window.startDetached(document, target.document)
   })
   await settled()
   assert.deepEqual(await counts(), [0, 1])
@@ -499,4 +506,26 @@ async function checkMigration(page, url, settled) {
   assert.equal(await width(), narrow)
   await page.evaluate(() => window.detached.stop())
   assert.deepEqual(await counts(), [0, 0])
+  assert.deepEqual(await resizeErrors(), [])
+
+  // A navigation keeps the iframe's WindowProxy, but replaces its document
+  // and invalidates observers created in the previous browsing context.
+  for (let i = 0; i < 3; i++) {
+    const initial = await page.evaluate(async (index) => {
+      const iframe = document.querySelector('iframe')
+      await new Promise((resolve) => {
+        iframe.addEventListener('load', resolve, { once: true })
+        iframe.srcdoc = '<p>' + index + '</p>'
+      })
+      window.startDetached(iframe.contentDocument, document)
+      return [window.subscriptions.size, frames[0].subscriptions.size]
+    }, i)
+    assert.deepEqual(initial, [0, 1])
+    await settled()
+    assert.deepEqual(await counts(), [1, 0], 'font subscription after navigation ' + i)
+    assert.equal(await width(), narrow)
+    await page.evaluate(() => window.detached.stop())
+    assert.deepEqual(await counts(), [0, 0])
+    assert.deepEqual(await resizeErrors(), [])
+  }
 }

@@ -52,6 +52,7 @@ it('shares first-layout observation until the last detached target is disposed',
   const create = vi.fn<() => void>()
   const observe = vi.fn<() => void>()
   const unobserve = vi.fn<() => void>()
+  const disconnect = vi.fn<() => void>()
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -60,6 +61,7 @@ it('shares first-layout observation until the last detached target is disposed',
       }
       observe = observe
       unobserve = unobserve
+      disconnect = disconnect
     },
   )
   const stops = Array.from({ length: 100 }, () =>
@@ -67,8 +69,21 @@ it('shares first-layout observation until the last detached target is disposed',
   )
   expect(create).toHaveBeenCalledOnce()
   expect(observe).toHaveBeenCalledTimes(100)
-  stops.forEach((stop) => stop())
+  stops.slice(1).forEach((stop) => stop())
+  expect(disconnect).not.toHaveBeenCalled()
+  // Simulate a navigation while the previous document still has a pending target.
+  const other = document.implementation.createHTMLDocument()
+  Object.defineProperty(other, 'defaultView', { value: window })
+  const stopOther = watchFontHost(other.createElement('div'), () => undefined)
+  expect(create).toHaveBeenCalledTimes(2)
+  stops[0]!()
   expect(unobserve).toHaveBeenCalledTimes(100)
+  expect(disconnect).toHaveBeenCalledOnce()
+  const stop = watchFontHost(document.createElement('div'), () => undefined)
+  expect(create).toHaveBeenCalledTimes(3)
+  stop()
+  stopOther()
+  expect(disconnect).toHaveBeenCalledTimes(3)
 })
 
 it('shares and releases the fallback observer without ResizeObserver', () => {

@@ -56,23 +56,45 @@ const inserted = share<Document>((doc, fire) => {
   return () => observer.disconnect()
 })
 // Insertion into another document leaves no mutation in the source tree.
-// Observe the first layout instead, sharing one observer per window.
-const waiting = new WeakMap<Window, ResizeObserver>()
-const resumeLayout = new WeakMap<Element, Refresh>()
+// A WindowProxy survives iframe navigation, but its observer does not.
+const waiting = new WeakMap<
+  Document,
+  { observer: ResizeObserver; targets: Map<Element, Refresh> }
+>()
 const laidOut = share<Element>((target, fire) => {
-  const view = target.ownerDocument.defaultView ?? window
-  let observer = waiting.get(view)
-  if (!observer) {
-    observer = new view.ResizeObserver((entries) => {
-      for (const entry of entries) resumeLayout.get(entry.target)?.()
+  const doc = target.ownerDocument
+  let group = waiting.get(doc)
+  if (!group) {
+    const view = doc.defaultView ?? window
+    const targets = new Map<Element, Refresh>()
+    const observer = new view.ResizeObserver((entries) => {
+      for (const entry of entries) targets.get(entry.target)?.()
     })
-    waiting.set(view, observer)
+    waiting.set(doc, (group = { observer, targets }))
   }
-  resumeLayout.set(target, fire)
+  const { observer, targets } = group
+  // Replacing the probe during resize delivery would queue another
+  // observation at the same depth. Adopt it before the next layout instead.
+  let cancel: Refresh | undefined
+  targets.set(target, () => {
+    const view = target.ownerDocument.defaultView
+    if (!view || target.ownerDocument === doc) return fire()
+    if (cancel) return
+    const frame = view.requestAnimationFrame(() => {
+      cancel = undefined
+      fire()
+    })
+    cancel = () => view.cancelAnimationFrame(frame)
+  })
   observer.observe(target)
   return () => {
+    cancel?.()
     observer.unobserve(target)
-    resumeLayout.delete(target)
+    targets.delete(target)
+    if (!targets.size) {
+      observer.disconnect()
+      waiting.delete(doc)
+    }
   }
 })
 const loaded = sharedEvent<FontFaceSet>('loadingdone')

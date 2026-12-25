@@ -61,17 +61,20 @@
 
       // Start only after the app has unmounted so no other subscriber or
       // mutation in the source document can mask a missed first insertion.
-      window.startDetached = () => {
+      window.startDetached = (source, destination) => {
         const scope = effectScope()
-        const main = document.createElement('main')
-        const host = document.createElement('span')
+        const main = source.createElement('main')
+        const host = source.createElement('span')
         main.append(host)
         const measure = scope.run(() => useTextMeasure(host))
-        target.body.append(main)
+        destination.body.append(main)
         window.detached = {
           main,
           width: () => measure.value?.('\u0456'.repeat(65)),
-          stop: () => scope.stop(),
+          stop() {
+            scope.stop()
+            main.remove()
+          },
         }
       }
     </script>

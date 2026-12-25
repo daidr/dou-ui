@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Ellipsis and Text layout regression</title>
+  <style>
+    #fonts,
+    #early {
+      width: 120px;
+      font:
+        16px/26px Late,
+        Arial,
+        sans-serif;
+    }
+    #resize,
+    #direct {
+      font:
+        14px/22px Arial,
+        sans-serif;
+    }
+    #resize {
+      width: 80px;
+    }
+    #direct {
+      width: 135px;
+    }
+    #code {
+      display: flex;
+      width: 328px;
+      font: 14px/22px monospace;
+    }
+  </style>
+  <body data-dou-theme="light">
+    <div id="app"></div>
+    <script type="module">
+      import { createApp, h, ref } from 'vue'
+      import { DouEllipsis, DouText } from 'dou-ui'
+      import 'dou-ui/style.css'
+
+      const text = 'i'.repeat(38)
+      const mounted = ref(false)
+      const release = () => h(DouEllipsis, { expandable: true }, () => 'W'.repeat(9))
+      createApp({
+        render: () => [
+          h('div', { id: 'fonts' }, [
+            h(DouEllipsis, { expandable: true, lines: 2 }, () => text),
+            h(DouEllipsis, { tooltip: true, lines: 2 }, () => text),
+          ]),
+          h('div', { id: 'resize' }, [release()]),
+          h('div', { id: 'direct' }, [release()]),
+          h('div', { id: 'code' }, [
+            h(DouText, { mono: true, truncate: 2 }, () => 'x'.repeat(100)),
+          ]),
+          h(
+            'button',
+            { id: 'mount', onClick: () => (mounted.value = true) },
+            'Mount with cached font',
+          ),
+          mounted.value && h('div', { id: 'early' }, [h(DouEllipsis, { lines: 2 }, () => text)]),
+        ],
+      }).mount('#app')
+    </script>
+  </body>
+</html>

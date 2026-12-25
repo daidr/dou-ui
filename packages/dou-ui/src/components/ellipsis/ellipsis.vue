@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, onUpdated, ref, useTemplateRef, watch } from 'vue'
-import { useResizeObserver } from '../../composables/use-element-size'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useNamespace } from '../../utils/namespace'
 import { useScopeAttrs } from '../../utils/scope-id'
 import { useLocale } from '../config-provider/use-config'
 import { DouTooltip } from '../tooltip'
+import { observeText } from './measure'
 import type { FunctionalComponent } from 'vue'
 import type { EllipsisExpose, EllipsisProps, EllipsisSlots } from './ellipsis'
 
@@ -29,6 +29,7 @@ const ns = useNamespace('ellipsis')
 const scopeAttrs = useScopeAttrs({ claim: true })
 const { t } = useLocale()
 const textRef = useTemplateRef<HTMLElement>('text')
+const sampleRef = useTemplateRef<HTMLElement>('sample')
 
 const innerExpanded = ref(false)
 const expanded = computed(() => props.expandable && (props.expanded ?? innerExpanded.value))
@@ -39,25 +40,30 @@ function toggle() {
 }
 
 const truncated = ref(false)
-function lineHeight(el: HTMLElement) {
-  const style = getComputedStyle(el)
-  const value = parseFloat(style.lineHeight)
-  return Number.isFinite(value) ? value : parseFloat(style.fontSize) * 1.2
-}
-function measure() {
-  const el = textRef.value
-  if (!el) return
-  // Collapsed, the clamped box is shorter than its content; expanded,
-  // the text is taller than the lines it would be cut to.
-  truncated.value = expanded.value
-    ? el.clientHeight > props.lines * lineHeight(el) + 1
-    : el.scrollHeight > el.clientHeight + 1
-}
+let observation: ReturnType<typeof observeText>
+watch(
+  [textRef, sampleRef],
+  ([el, sample], _, cleanup) => {
+    if (!el || !sample) return
+    observation = observeText({
+      el,
+      sample,
+      toggle: () => (!showToggle.value ? undefined : expanded.value ? 'expanded' : 'collapsed'),
+      update: (value) => {
+        truncated.value = value
+      },
+    })
+    cleanup(() => {
+      observation?.stop()
+      observation = undefined
+    })
+  },
+  { flush: 'post' },
+)
 
-onMounted(measure)
-useResizeObserver(textRef, () => measure())
-onUpdated(measure)
-watch(() => props.lines, measure, { flush: 'post' })
+function scheduleMeasure() {
+  observation?.schedule()
+}
 
 const showToggle = computed(() => props.expandable && (truncated.value || expanded.value))
 const showTooltip = computed(() => props.tooltip && !props.expandable && truncated.value)
@@ -77,6 +83,7 @@ defineExpose<EllipsisExpose>({
   >
     <component
       :is="as"
+      :tabindex="showTooltip ? 0 : undefined"
       v-bind="{ ...scopeAttrs(), ...$attrs }"
       :class="[
         ns.b(),
@@ -86,7 +93,7 @@ defineExpose<EllipsisExpose>({
       ]"
       :style="{ '--dou-ellipsis-lines': lines }"
     >
-      <span ref="text" :class="ns.e('text')">
+      <span ref="text" :class="ns.e('text')" @vue:updated="scheduleMeasure">
         <button
           v-if="showToggle"
           type="button"
@@ -100,6 +107,7 @@ defineExpose<EllipsisExpose>({
         </button>
         <slot />
       </span>
+      <span aria-hidden="true" :class="ns.e('probe')"><span ref="sample" /></span>
     </component>
     <template #content>
       <slot name="tooltip"><slot /></slot>

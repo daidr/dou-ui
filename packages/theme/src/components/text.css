@@ -29,7 +29,10 @@
 
     &.is-clamp {
       display: -webkit-box;
+      min-width: 0;
       overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: var(--dou-text-lines);
       line-clamp: var(--dou-text-lines);

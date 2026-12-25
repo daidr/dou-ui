@@ -12,13 +12,15 @@
 
 ## 展开与收起
 
-`expandable` 在最后一行末尾放一个“展开”按钮，展开后变为“收起”。按钮只在文字确实被截断时出现，容器宽度变化时会重新判断。用 `v-model:expanded` 可以读取或控制展开状态，`toggle` 插槽可以替换按钮文字。
+`expandable` 在最后一行末尾放一个“展开”按钮，展开后变为“收起”。用 `v-model:expanded` 可以读取或控制展开状态，`toggle` 插槽可以替换按钮文字。
+
+组件按不含按钮的正文判断是否需要展开。容器宽度变化、字体加载或切换后，会重新判断。已展开时，即使文字现在能放下，也会保留“收起”按钮，直到收起为止。
 
 <DocDemo src="ellipsis/expandable" column />
 
 ## 悬停提示
 
-`tooltip` 在文字被截断时用 [Tooltip](./tooltip) 显示完整内容，没有截断时不显示。适合文件名、路径这类单行文字。
+只开启 `tooltip` 时，文字被截断后，可以悬停或用 Tab 键聚焦查看[全文提示](./tooltip)。同时开启 `expandable` 和 `tooltip` 时，只显示展开和收起按钮。
 
 <DocDemo src="ellipsis/tooltip" />
 

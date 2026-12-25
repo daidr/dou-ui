@@ -1,11 +1,12 @@
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouEllipsis } from '../../../index'
 
+enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 
-/** Pretend the text is `full` px tall when not clamped, and lines are 20px. */
+/** Two lines fit in the 40px collapsed box. */
 function fakeText(full: number) {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
     this: HTMLElement,
@@ -16,12 +17,8 @@ function fakeText(full: number) {
     this: HTMLElement,
   ) {
     if (!this.classList.contains('dou-ellipsis__text')) return 0
-    return this.closest('.is-expanded') ? full : 40
+    return this.closest('.is-expanded') && !this.hasAttribute('data-measuring') ? full : 40
   })
-  vi.spyOn(window, 'getComputedStyle').mockReturnValue({
-    lineHeight: '20px',
-    fontSize: '14px',
-  } as CSSStyleDeclaration)
 }
 
 describe('DouEllipsis', () => {
@@ -52,6 +49,49 @@ describe('DouEllipsis', () => {
     await nextTick()
     expect(wrapper.find('.dou-ellipsis__toggle').exists()).toBe(false)
     expect(wrapper.get('.dou-ellipsis').classes()).not.toContain('is-truncated')
+  })
+
+  it('shares font notifications, batches reads and cancels pending work on unmount', async () => {
+    const fonts = new EventTarget()
+    const add = vi.spyOn(fonts, 'addEventListener')
+    const remove = vi.spyOn(fonts, 'removeEventListener')
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame')
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+    try {
+      fakeText(40)
+      const first = mount(DouEllipsis, { props: { lines: 2, expandable: true } })
+      const second = mount(DouEllipsis, { props: { lines: 2, tooltip: true } })
+      await nextTick()
+      expect(add).toHaveBeenCalledTimes(1)
+      expect(first.vm.truncated).toBe(false)
+      expect(second.get('.dou-ellipsis').attributes('tabindex')).toBeUndefined()
+
+      const height = vi.fn<() => number>(() => 60)
+      for (const wrapper of [first, second]) {
+        Object.defineProperty(wrapper.get('.dou-ellipsis__text').element, 'scrollHeight', {
+          get: height,
+        })
+      }
+      fonts.dispatchEvent(new Event('loadingdone'))
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(frame).toHaveBeenCalledTimes(1)
+      frame.mock.calls[0]![0](0)
+      await nextTick()
+      expect(height).toHaveBeenCalledTimes(2)
+      expect(first.vm.truncated).toBe(true)
+      expect(first.find('button').exists()).toBe(true)
+      expect(second.get('.dou-ellipsis').attributes('tabindex')).toBe('0')
+
+      first.unmount()
+      expect(remove).not.toHaveBeenCalled()
+      fonts.dispatchEvent(new Event('loadingdone'))
+      second.unmount()
+      expect(remove).toHaveBeenCalledWith('loadingdone', add.mock.calls[0]![1])
+      expect(cancel).toHaveBeenCalledWith(42)
+    } finally {
+      Reflect.deleteProperty(document, 'fonts')
+    }
   })
 
   it('only sets up a tooltip when `tooltip` is on', () => {

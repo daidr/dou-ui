@@ -98,6 +98,61 @@ try {
   await layout(Math.floor((wide + narrow) / 2))
   assert.equal(await nav.locator('li').count(), 5)
   assert.equal(await nav.locator(':focus').textContent(), '54132')
+  const right = nav.locator('.dou-pagination__ellipsis').last()
+  const list = page.getByRole('listbox')
+  const jump = page.locator('.dou-pagination__jump input')
+  async function assertActive(value) {
+    const selected = await list.evaluate((el) => {
+      const option = document.getElementById(el.getAttribute('aria-activedescendant'))
+      const viewport = el.querySelector('.dou-virtual-list')
+      const bounds = viewport.getBoundingClientRect()
+      const box = option?.getBoundingClientRect()
+      return {
+        label: option?.textContent,
+        visible: !!box && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1,
+        selected: option?.getAttribute('aria-selected'),
+      }
+    })
+    assert.deepEqual(selected, { label: `第 ${value} 页`, visible: true, selected: 'true' })
+  }
+  // 945,867 touch rows exceed the maximum height of a native scroll area.
+  await right.press('Enter')
+  await list.waitFor()
+  await page.keyboard.press('End')
+  await assertActive(999999)
+  await page.keyboard.press('PageUp')
+  await assertActive(999992)
+  await page.keyboard.press('Home')
+  await assertActive(54133)
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  assert.equal(await nav.locator('[aria-current]').textContent(), '999999')
+  await jump.fill('54132')
+  await jump.press('Enter')
+  await right.tap()
+  await list.waitFor()
+  const scroller = list.locator('.dou-virtual-list')
+  // Cross a window boundary with incremental scrolling, preserving row order.
+  const rows = await scroller.evaluate(async (el) => {
+    const row = el.querySelector('[role="option"]').offsetHeight
+    const step = Math.floor((el.scrollHeight - 2 * el.clientHeight) / row / 8)
+    for (let i = 0; i < 9; i++) {
+      el.scrollTop += step * row
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+    }
+    return step * 9
+  })
+  await assertActive(54133 + rows)
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  const last = list.getByRole('option', { name: '第 999999 页', exact: true })
+  await last.waitFor()
+  await last.tap()
+  assert.equal(await nav.locator('[aria-current]').textContent(), '999999')
+  await jump.fill('54132')
+  await jump.press('Enter')
   await nav.locator('.dou-pagination__ellipsis').first().press('Enter')
   await page.getByRole('listbox').waitFor()
   await layout(280)
@@ -108,7 +163,7 @@ try {
   assert.equal(await nav.locator('[aria-current]').textContent(), '54131')
   await nav.getByRole('button', { name: '下一页' }).tap()
   assert.equal(await nav.locator('[aria-current]').textContent(), '54132')
-  const jump = page.locator('.dou-pagination__jump input')
+
   for (const value of ['1', '1000000', '54132']) {
     await jump.fill(value)
     await jump.press('Enter')

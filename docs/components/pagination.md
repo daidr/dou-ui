@@ -18,7 +18,7 @@
 
 ## 跳页
 
-页数很多时，点击省略号会列出它省略的页码，可以直接选一页跳过去。列表只渲染可见的几行，省略了上万页也不卡；打开后焦点在列表上，方向键、<DouKbd>PageUp</DouKbd> / <DouKbd>PageDown</DouKbd>、<DouKbd>Home</DouKbd> / <DouKbd>End</DouKbd> 移动，<DouKbd>Enter</DouKbd> 跳转。`showJumper` 再加一个输入页码的框，按 <DouKbd>Enter</DouKbd> 或离开输入框时跳转，超出范围的页码会被收进范围。
+页数很多时，点击省略号会列出它省略的页码，可以直接选一页跳过去。列表分段滚动，只渲染可见区域附近的页码。打开后焦点在列表上，按方向键逐行移动，按 <DouKbd>PageUp</DouKbd> / <DouKbd>PageDown</DouKbd> 翻屏。即使有百万页，也可以按 <DouKbd>Home</DouKbd> / <DouKbd>End</DouKbd> 选中这段范围的首项或末项，再按 <DouKbd>Enter</DouKbd> 跳转。`showJumper` 再加一个输入页码的框，按 <DouKbd>Enter</DouKbd> 或离开输入框时跳转，超出范围的页码会被收进范围。
 
 <DocDemo src="pagination/jump" column />
 

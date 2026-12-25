@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { useNamespace } from '../../utils/namespace'
 import { useLocale } from '../config-provider/use-config'
 import { DouVirtualList } from '../virtual-list'
@@ -20,23 +20,69 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [page: number] }>()
 
 const VISIBLE = 8
+// Keep both native scroll height and the virtual list's offset table bounded.
+const WINDOW = 4096
+const MARGIN = VISIBLE * 4
 
 const ns = useNamespace('pagination')
 const { t } = useLocale()
 const id = `dou-pagination-gap-${useId()}`
 
 const length = computed(() => Math.max(0, props.to - props.from + 1))
-// One number per row; the items only feed the virtual list its count.
-const items = computed(() => Array.from({ length: length.value }, (_, index) => props.from + index))
+const slots = computed(() => Array.from({ length: Math.min(WINDOW, length.value) }, (_, i) => i))
+const maxOffset = computed(() => length.value - slots.value.length)
+const offset = ref(props.before ? maxOffset.value : 0)
 const active = ref(props.before ? length.value - 1 : 0)
 
 const listRef = useTemplateRef<VirtualListExpose>('list')
 const boxRef = useTemplateRef<HTMLElement>('box')
 
+const clampOffset = (start: number) => Math.max(0, Math.min(maxOffset.value, start))
+let lastTop = 0
+
 function moveTo(index: number) {
   active.value = Math.min(Math.max(0, index), length.value - 1)
-  listRef.value?.scrollToIndex(active.value, 'nearest')
+  const slot = active.value - offset.value
+  if (slot < MARGIN || slot >= WINDOW - MARGIN) {
+    offset.value = clampOffset(active.value - WINDOW / 2)
+  }
+  listRef.value?.scrollToIndex(active.value - offset.value, 'nearest')
+  lastTop = listRef.value?.el()?.scrollTop ?? 0
 }
+
+function onScroll(event: Event) {
+  const el = event.currentTarget as HTMLElement
+  const end = el.scrollHeight - el.clientHeight
+  const top = Math.max(0, Math.min(end, el.scrollTop))
+  if (top === lastTop) return
+  const first = Math.floor(top / props.row)
+  if (maxOffset.value > 0 && end > 0) {
+    if (top === 0 || top === end || Math.abs(top - lastTop) > end / 4) {
+      // A scrollbar jump can seek across the entire range, including its ends.
+      if (first < MARGIN) offset.value = 0
+      else if (first >= WINDOW - MARGIN) offset.value = maxOffset.value
+      else offset.value = Math.round((top / end) * maxOffset.value)
+    } else if (first < MARGIN || first >= WINDOW - MARGIN) {
+      // For ordinary scrolling, slide the window without skipping a single
+      // page. Compensate by whole rows so a partially visible row stays put.
+      const next = clampOffset(offset.value + first - WINDOW / 2)
+      const shift = next - offset.value
+      offset.value = next
+      if (shift) listRef.value?.scrollTo(top - shift * props.row)
+    }
+  }
+  lastTop = Math.max(0, Math.min(end, el.scrollTop))
+  // Keep the listbox's active descendant among the fully visible options.
+  const start = offset.value + Math.ceil(lastTop / props.row)
+  const last = offset.value + Math.floor((lastTop + el.clientHeight) / props.row) - 1
+  active.value = Math.max(start, Math.min(active.value, last))
+}
+
+watch(
+  () => props.row,
+  () => moveTo(active.value),
+  { flush: 'post' },
+)
 
 function onKeydown(event: KeyboardEvent) {
   const page = Math.max(1, VISIBLE - 1)
@@ -59,7 +105,7 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   await nextTick()
-  listRef.value?.scrollToIndex(active.value, 'center')
+  moveTo(active.value)
   boxRef.value?.focus({ preventScroll: true })
 })
 
@@ -81,20 +127,23 @@ defineExpose({ focus: () => boxRef.value?.focus({ preventScroll: true }) })
     <DouVirtualList
       ref="list"
       :tabindex="undefined"
-      :items="items"
+      :items="slots"
       :item-size="row"
       :height="Math.min(length, VISIBLE) * row"
+      @scroll="onScroll"
     >
-      <template #default="{ item, index }">
+      <template #default="{ index }">
         <div
-          :id="`${id}-${item}`"
+          :id="`${id}-${from + offset + index}`"
           role="option"
-          :aria-selected="index === active"
-          :class="[ns.e('gap-option'), ns.is('active', index === active)]"
-          @mousemove="active = index"
-          @click="emit('pick', item)"
+          :aria-posinset="offset + index + 1"
+          :aria-setsize="length"
+          :aria-selected="offset + index === active"
+          :class="[ns.e('gap-option'), ns.is('active', offset + index === active)]"
+          @mousemove="active = offset + index"
+          @click="emit('pick', from + offset + index)"
         >
-          {{ t('pagination.page', { page: item }) }}
+          {{ t('pagination.page', { page: from + offset + index }) }}
         </div>
       </template>
     </DouVirtualList>

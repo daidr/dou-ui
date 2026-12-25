@@ -98,7 +98,11 @@ try {
   })
   await page.keyboard.press('Enter')
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
-  await tip.focus()
+  // Hiding the second label also cleared its truncation and tabindex.
+  // Wait for the restored layout before testing keyboard navigation.
+  await checkFont(true)
+  await page.keyboard.press('Tab')
+  assert.ok(await tip.evaluate((el) => document.activeElement === el))
   const popup = page.getByRole('tooltip')
   await popup.waitFor({ timeout: 2000 })
   assert.equal(await popup.textContent(), 'i'.repeat(38))

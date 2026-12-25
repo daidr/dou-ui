@@ -1,8 +1,10 @@
 import { computed, watch, type Ref } from 'vue'
+import { onFontsLoaded, watchFontHost } from '../../utils/font-loading'
 import type { TextareaAutosize } from './textarea'
 
 type Measure = () => { el: HTMLTextAreaElement; min: number; max: number; border: number } | null
 const px = (v: string) => Number.parseFloat(v) || 0
+const fitted = new WeakMap<HTMLTextAreaElement, string>()
 
 // Read the metrics, collapse all fields, then read all scroll heights before
 // writing any heights. In particular, a panel of fields opens in one pass.
@@ -18,6 +20,7 @@ function fit(measures: Iterable<Measure>) {
     el.style.height = `${Math.min(Math.max(content, min), max) + border}px`
     // An editor without a row limit can still have a CSS max-height.
     el.style.overflowY = content > max || max === Infinity ? 'auto' : 'hidden'
+    fitted.set(el, el.style.cssText)
   })
 }
 
@@ -46,17 +49,19 @@ function createLayoutQueue(doc: Document) {
       pending.clear()
     })
   }
-  const fontsChanged = () => fields.forEach(schedule)
+  const stopFonts = onFontsLoaded(doc, () => fields.forEach(schedule))
   return {
     schedule,
     add(measure: Measure) {
-      if (!fields.size) doc.fonts?.addEventListener('loadingdone', fontsChanged)
       fields.add(measure)
     },
     remove(measure: Measure) {
       fields.delete(measure)
       pending.delete(measure)
-      if (!fields.size) doc.fonts?.removeEventListener('loadingdone', fontsChanged)
+      if (!fields.size) {
+        stopFonts()
+        layouts.delete(doc)
+      }
       if (!pending.size && frame !== undefined) {
         view.cancelAnimationFrame(frame)
         frame = undefined
@@ -66,7 +71,11 @@ function createLayoutQueue(doc: Document) {
 }
 const layouts = new WeakMap<Document, ReturnType<typeof createLayoutQueue>>()
 
-function observe(el: HTMLTextAreaElement, measure: Measure) {
+function fontKey(font: CSSStyleDeclaration) {
+  return `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily} ${font.letterSpacing} ${font.wordSpacing}`
+}
+
+function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => boolean) {
   const doc = el.ownerDocument
   const layout = layouts.get(doc) ?? createLayoutQueue(doc)
   layouts.set(doc, layout)
@@ -111,20 +120,29 @@ function observe(el: HTMLTextAreaElement, measure: Measure) {
             layout.schedule(measure)
           }
         })
-  const resize = () => layout.schedule(measure)
+  // A font switch can affect only characters outside the sample. Keep the
+  // draft out of the probe and ignore our own height and overflow writes.
   if (observer) {
     observer.observe(el)
     observer.observe(sample)
-  } else doc.defaultView?.addEventListener('resize', resize)
-  return () => {
-    observer?.disconnect()
-    if (!observer) doc.defaultView?.removeEventListener('resize', resize)
-    clip.remove()
-    el.removeEventListener('input', input)
-    layout.remove(measure)
-    queue.delete(measure)
-    el.style.height = ''
-    el.style.overflowY = ''
+  }
+  return {
+    check(styleTarget?: Node) {
+      if (styleTarget === el && fitted.get(el) === el.style.cssText) return
+      if (!observer || fontChanged()) layout.schedule(measure)
+    },
+    stop(moving = false) {
+      observer?.disconnect()
+      fitted.delete(el)
+      clip.remove()
+      el.removeEventListener('input', input)
+      layout.remove(measure)
+      queue.delete(measure)
+      if (!moving) {
+        el.style.height = ''
+        el.style.overflowY = ''
+      }
+    },
   }
 }
 
@@ -140,11 +158,13 @@ export function useAutosize(
     const el = field.value
     return range() && el?.tagName === 'TEXTAREA' ? (el as HTMLTextAreaElement) : null
   })
+  let measuredFont = ''
   const measure: Measure = () => {
     const el = active.value
     const rows = range()
     if (!el?.isConnected || !rows) return null
     const style = getComputedStyle(el)
+    measuredFont = fontKey(style)
     const line = Number.parseFloat(style.lineHeight) || 20
     const padding = px(style.paddingTop) + px(style.paddingBottom)
     const border = px(style.borderTopWidth) + px(style.borderBottomWidth)
@@ -155,7 +175,18 @@ export function useAutosize(
   watch(
     active,
     (el, _, cleanup) => {
-      if (el) cleanup(observe(el, measure))
+      if (el)
+        cleanup(
+          watchFontHost(el, (_doc, moving) => {
+            const binding = observe(
+              el,
+              measure,
+              () => fontKey(getComputedStyle(el)) !== measuredFont,
+            )
+            if (moving) fitLater(measure)
+            return binding
+          }),
+        )
     },
     { flush: 'post' },
   )

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>字体监听与跨文档迁移</title>
+  <style>
+    main {
+      width: 358px;
+      margin: 16px;
+      font:
+        16px/26px Arial,
+        sans-serif;
+    }
+    iframe {
+      width: 400px;
+      height: 440px;
+    }
+    textarea {
+      field-sizing: fixed !important;
+    }
+  </style>
+  <body data-dou-theme="light">
+    <div id="app"></div>
+    <iframe title="目标文档"></iframe>
+    <script type="module">
+      import { createApp, effectScope, h, ref, Teleport } from 'vue'
+      import { DouEllipsis, DouNodeGraph, DouSteps, DouTextarea, useTextMeasure } from 'dou-ui'
+      import 'dou-ui/style.css'
+
+      const target = document.querySelector('iframe').contentDocument
+      for (const el of document.querySelectorAll('style')) target.head.append(el.cloneNode(true))
+      target.body.dataset.douTheme = 'light'
+      const moved = ref(false)
+      const value = 'i'.repeat(65)
+      // A fresh props array would trigger remeasurement on every Canvas update
+      // and mask missing font subscriptions.
+      const graph = { nodes: [{ id: 'a', label: '节点 · ' + 'i'.repeat(20) }], edges: [] }
+      const items = [{ title: '起点' }, { title: 'W'.repeat(22) }]
+      const app = createApp({
+        setup() {
+          const host = ref()
+          const measure = useTextMeasure(host)
+          return () => [
+            h('button', { id: 'move', onClick: () => (moved.value = !moved.value) }, '切换文档'),
+            h('button', { id: 'stop', onClick: () => app.unmount() }, '卸载'),
+            h(Teleport, { to: target.body, disabled: !moved.value }, [
+              h('main', [
+                h(DouSteps, { items }),
+                h('p', [
+                  h('span', { ref: host }),
+                  `Canvas 量宽：${Math.round(measure.value?.('\u0456'.repeat(65)) ?? 0)} px`,
+                ]),
+                h(DouEllipsis, { expandable: true }, () => value),
+                h(DouTextarea, { autosize: { minRows: 1 }, modelValue: value }),
+                h(DouNodeGraph, graph),
+              ]),
+            ]),
+          ]
+        },
+      })
+      app.mount('#app')
+
+      // Start only after the app has unmounted so no other subscriber or
+      // mutation in the source document can mask a missed first insertion.
+      window.startDetached = (source, destination) => {
+        const scope = effectScope()
+        const main = source.createElement('main')
+        const host = source.createElement('span')
+        main.append(host)
+        const measure = scope.run(() => useTextMeasure(host))
+        destination.body.append(main)
+        window.detached = {
+          main,
+          width: () => measure.value?.('\u0456'.repeat(65)),
+          stop() {
+            scope.stop()
+            main.remove()
+          },
+        }
+      }
+    </script>
+  </body>
+</html>

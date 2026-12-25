@@ -23,6 +23,7 @@ DouUI 的组件建立在一组组合式函数上。下面这些已经导出，�
 | `useRovingFocus`                                  | 一组控件只占一个 `Tab` 位置，用方向键在其中移动        | [Toolbar](../components/toolbar#键盘与读屏)                        |
 | `useBreakpoints`                                  | 读取视口当前达到的断点                                 | [断点](./breakpoints#在脚本中使用)                                 |
 | `useClipboard`                                    | 复制文本，并在复制成功后的一段时间内给出 `copied`      | [下文](#useclipboard)                                              |
+| `useTextMeasure`                                  | 按当前字体测量单行文字的宽度                           | [下文](#usetextmeasure)                                            |
 | `useElementSize` / `useResizeObserver`            | 读取元素尺寸，或在尺寸变化时执行回调                   | [下文](#useelementsize)                                            |
 | `useIntersection`                                 | 元素是否出现在视口或滚动容器中                         | [下文](#useintersection)                                           |
 | `useTeleport`                                     | 决定浮层渲染到哪里：自己的 `teleport`，否则全局配置    | [下文](#useteleport)                                               |
@@ -134,6 +135,17 @@ const { width, height } = useElementSize(el, { box: 'content-box' })
 只需要在尺寸变化时做点什么，用 `useResizeObserver(target, callback)`。`target` 可以返回一个元素或一组元素，返回新的元素时会自动改为监听新元素。Sparkline、Ellipsis、Marquee 都用它们测量。
 
 <DocDemo src="composables/element-size" />
+
+## useTextMeasure
+
+`useTextMeasure(target, style?)` 返回一个 `ref`，值是测量单行文字宽度的函数，单位为 CSS 像素。组件挂载前或无法使用 Canvas 时，值为 `undefined`。
+
+```ts
+const measure = useTextMeasure(el, { fontSize: 'var(--dou-font-size-sm)' })
+const width = computed(() => measure.value?.(title.value))
+```
+
+`target` 是允许放入隐藏测量节点的容器元素、它的 `ref` 或返回它的函数。默认继承容器字体，可以指定 `fontSize`、`fontWeight` 和 `fontStyle`。通过容器或祖先元素的样式、类名或主题属性切换字体时，即使样本文字等宽，也会根据计算后的字体更新测量函数。字体样本尺寸变化或网页字体加载完成时也会更新。在 `computed` 中读取 `measure.value`，不要把函数单独缓存。多个同样式的标题可以共用一次调用。
 
 ## useIntersection
 

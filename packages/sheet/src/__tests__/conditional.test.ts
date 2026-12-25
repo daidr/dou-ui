@@ -28,6 +28,32 @@ function looksOf(cells: unknown[][], formats: SheetConditionalFormat[]) {
 const column = (values: unknown[]) => values.map((v) => [v])
 
 describe('conditional formats', () => {
+  it('skips paint-only formulas when fitting a column without losing the full rendered look', () => {
+    let calls = 0
+    const looks = new SheetLooks(
+      [
+        { range: 'A1:A10000', formula: '=SUM($A$1:$A$10000)>0', style: { fill: 'warning' } },
+        { range: 'A1:A10000', when: { op: 'gt', value: 9999 }, style: 'strong' },
+      ],
+      {
+        size: { rows: 10000, cols: 1 },
+        styles: { strong: { bold: true } },
+        valueAt: (row) => row + 1,
+        textAt: (row) => String(row + 1),
+        evaluate: () => {
+          calls++
+          return true
+        },
+      },
+    )
+    const bold = []
+    for (let row = 0; row < 10000; row++) if (looks.layoutAt(row, 0)?.style?.bold) bold.push(row)
+    expect(bold).toEqual([9999])
+    expect(calls).toBe(0)
+    expect(looks.lookAt(9999, 0)?.style).toEqual({ fill: 'warning', bold: true })
+    expect(calls).toBe(1)
+  })
+
   it('styles cells that meet a condition, including between', () => {
     const looks = looksOf(column([5, 12, 20, null]), [
       { range: 'A1:A4', when: { op: 'between', value: 10, to: 15 }, style: { tone: 'danger' } },

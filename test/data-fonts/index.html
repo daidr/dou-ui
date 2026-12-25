@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" data-dou-theme="light">
+  <meta charset="utf-8" />
+  <title>数据组件字体测量</title>
+  <style>
+    body {
+      margin: 24px;
+      width: 918px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 612px 280px;
+      gap: 24px;
+    }
+    section {
+      min-width: 0;
+    }
+    h2 {
+      font-size: 15px;
+      margin: 14px 0 8px;
+    }
+    #gantt,
+    #scheduler {
+      height: 188px;
+    }
+  </style>
+  <main>
+    <section>
+      <h2>Sheet · 100px 列与窄列</h2>
+      <div id="sheet"></div>
+      <h2>Gantt · 自动放置任务标题</h2>
+      <div id="gantt"></div>
+      <h2>Scheduler · 相邻任务与里程碑</h2>
+      <div id="scheduler"></div>
+    </section>
+    <section>
+      <h2>Dashboard · 280px</h2>
+      <div id="table"></div>
+    </section>
+  </main>
+  <script type="module" src="./data-fonts.ts"></script>
+</html>

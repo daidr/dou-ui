@@ -4,6 +4,7 @@ import {
   holdPointer,
   matchesHotkey,
   useElementSize,
+  useTextMeasure,
   useLocale,
   type ContextMenuItem,
   type PointerHold,
@@ -602,23 +603,7 @@ function describe(item: SchedulerItem, row: ResourceRow) {
 
 const selected = computed(() => new Set(selection.value))
 
-let canvas: CanvasRenderingContext2D | null | undefined
-/** Width of a bar title in px; estimated where text can't be measured. */
-function textWidth(text: string) {
-  // measure only once the chart is in the page and its font is known
-  if (canvas === undefined && root.value) {
-    try {
-      canvas = document.createElement('canvas').getContext('2d')
-      if (canvas) {
-        const style = getComputedStyle(root.value)
-        canvas.font = `${style.getPropertyValue('--dou-font-size-sm').trim() || '13px'} ${style.fontFamily}`
-      }
-    } catch {
-      canvas = null
-    }
-  }
-  return canvas ? canvas.measureText(text).width : text.length * 13
-}
+const measureTitle = useTextMeasure(root, { fontSize: 'var(--dou-font-size-sm)' })
 
 interface Bar {
   item: SchedulerItem
@@ -655,7 +640,6 @@ const bars = computed<Bar[]>(() => {
         const width = Math.max(milestone ? 0 : 2, (span.end - span.start) * ppm.value)
         const next = list[i + 1]
         const gap = next ? (next.span.start - span.end) * ppm.value : Infinity
-        const titleW = textWidth(item.task.title)
         let label: Bar['label'] = 'inside'
         let sideMax: number | undefined
         if (props.barLabel === 'none') {
@@ -673,14 +657,17 @@ const bars = computed<Bar[]>(() => {
         } else if (milestone) {
           sideMax = next ? Math.max(0, gap - 20) : undefined
           label = sideMax == null || sideMax >= 20 ? 'outside' : 'none'
-        } else if (titleW + 20 > width) {
-          const sideRoom = next ? gap - 14 : Infinity
-          if (sideRoom >= titleW) label = 'outside'
-          else if (width >= 28 && width >= sideRoom) label = 'inside'
-          else if (sideRoom >= 20) {
-            label = 'outside'
-            sideMax = sideRoom
-          } else label = 'none'
+        } else {
+          const titleW = measureTitle.value?.(item.task.title) ?? item.task.title.length * 13
+          if (titleW + 20 > width) {
+            const sideRoom = next ? gap - 14 : Infinity
+            if (sideRoom >= titleW) label = 'outside'
+            else if (width >= 28 && width >= sideRoom) label = 'inside'
+            else if (sideRoom >= 20) {
+              label = 'outside'
+              sideMax = sideRoom
+            } else label = 'none'
+          }
         }
         out.push({
           item,

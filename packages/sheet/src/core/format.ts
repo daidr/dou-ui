@@ -292,31 +292,29 @@ export function formatValue(
 /** Text as it shows: `'=…` is text starting with `=`, shown without its mark. */
 export const textOf = (value: string) => (value.startsWith("'=") ? value.slice(1) : value)
 
-/**
- * A number without a format, in at most `chars` characters, for a cell
- * too narrow for all its digits: fewer decimals first, then `1.2E+11`.
- * Only what the cell shows changes, never the value.
- */
-export function fitNumber(value: number, chars: number) {
-  const text = generalNumber(value)
-  if (text.length <= chars || !Number.isFinite(value)) return text
-  if (!text.includes('E')) {
-    const point = text.indexOf('.')
-    // the whole part fits: round off decimals
-    if (point !== -1 && point <= chars) {
-      const decimals = Math.max(0, chars - point - 1)
-      const rounded = String(Number(value.toFixed(decimals)))
-      if (rounded.length <= chars && rounded !== '0' && rounded !== '-0') return rounded
+/** Fit a general number without ever leaving a partial sign or exponent on screen. */
+export function fitNumber(
+  value: number,
+  width: number,
+  measure: (text: string) => number,
+  text = generalNumber(value),
+) {
+  if (measure(text) <= width) return text
+  if (!Number.isFinite(value)) return '#'
+  const point = text.indexOf('.')
+  if (point !== -1 && !/[Ee]/.test(text) && measure(text.slice(0, point)) <= width) {
+    for (let decimals = text.length - point - 2; decimals >= 0; decimals--) {
+      const rounded = Number(value.toFixed(decimals))
+      if (rounded && measure(String(rounded)) <= width) return String(rounded)
     }
   }
-  let shortest = text
+  // Try the most precise mantissa first. Rounding can change the exponent too.
   for (let digits = 14; digits >= 0; digits--) {
     const [mantissa, exponent] = value.toExponential(digits).split('e')
     const out = `${mantissa!.includes('.') ? mantissa!.replace(/\.?0+$/, '') : mantissa}E${exponent}`
-    shortest = out
-    if (out.length <= chars) return out
+    if (measure(out) <= width) return out
   }
-  return shortest
+  return '#'
 }
 
 /**

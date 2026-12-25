@@ -278,6 +278,7 @@ export function areasIn(range: SheetRuleRange, size: { rows: number; cols: numbe
  */
 export class SheetLooks {
   private rules: Rule[] = []
+  private layoutRules: Rule[]
   private looks = new Map<number, SheetLook | null>()
   private collator: Intl.Collator
 
@@ -304,6 +305,11 @@ export class SheetLooks {
       }
       for (const bounds of areas) this.rules.push({ format, bounds, anchor, style, group })
     }
+    this.layoutRules = this.rules.filter(
+      ({ style }) =>
+        style &&
+        (style.bold !== undefined || style.italic !== undefined || style.wrap !== undefined),
+    )
   }
 
   /** Whether the cells of an old rule's ranges hold what they did. */
@@ -338,16 +344,24 @@ export class SheetLooks {
     const pos = row * 16384 + col
     let look = this.looks.get(pos)
     if (look === undefined) {
-      look = this.work(row, col)
+      look = this.work(row, col, this.rules)
       this.looks.set(pos, look)
     }
     return look ?? undefined
   }
 
-  private work(row: number, col: number): SheetLook | null {
+  /** Auto-fit visits offscreen cells too. Skip paint-only formulas and don't cache a partial look. */
+  layoutAt(row: number, col: number): SheetLook | undefined {
+    if (!this.layoutRules.length) return undefined
+    const cached = this.looks.get(row * 16384 + col)
+    if (cached !== undefined) return cached ?? undefined
+    return this.work(row, col, this.layoutRules) ?? undefined
+  }
+
+  private work(row: number, col: number, rules: Rule[]): SheetLook | null {
     let style: SheetStyle | undefined
     let bar: SheetLook['bar']
-    for (const rule of this.rules) {
+    for (const rule of rules) {
       const b = rule.bounds
       if (row < b.top || row > b.bottom || col < b.left || col > b.right) continue
       const f = rule.format

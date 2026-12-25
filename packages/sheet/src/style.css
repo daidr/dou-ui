@@ -362,11 +362,16 @@
     &.is-italic {
       font-style: italic;
     }
-    &.is-align-center .dou-sheet__text {
-      text-align: center;
-    }
     &.is-align-right .dou-sheet__text {
       text-align: right;
+    }
+    /* Let the overflow mark use the padding in very narrow columns. */
+    &.is-narrow-number {
+      padding-inline: 0;
+    }
+    &.is-narrow-number .dou-sheet__text,
+    &.is-align-center .dou-sheet__text {
+      text-align: center;
     }
     &.is-valign-top {
       align-items: flex-start;
@@ -504,6 +509,12 @@
     padding-block: 4px;
     overflow-x: clip;
     text-box: trim-both cap alphabetic;
+  }
+
+  /* The editor and grid can wrap at different line heights. Do not leave a
+   * second copy of the last lines visible below the open editor. */
+  .dou-sheet__cell.is-editing.is-wrap .dou-sheet__text {
+    opacity: 0;
   }
 
   /* cell types --------------------------------------------------------------- */
@@ -1367,6 +1378,12 @@
 
   /* measures wrapped text when fitting a row */
   .dou-sheet__probe {
+    &.is-bold {
+      font-weight: var(--dou-font-weight-bold);
+    }
+    &.is-italic {
+      font-style: italic;
+    }
     position: absolute;
     visibility: hidden;
     white-space: pre-wrap;

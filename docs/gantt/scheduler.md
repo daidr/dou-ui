@@ -77,7 +77,7 @@ function contextMenu(target: SchedulerMenuTarget): ContextMenuItem[] {
 
 - **泳道行选中与点击**：通过 `v-model:selectedResource` 控制高亮泳道（左侧列表行与右侧时间轴泳道同步套用 `.is-selected`），点击左侧列表或右侧泳道空白区会触发 `resourceClick(resource, event)`（已自动忽略交互子控件及拖拽平移后的松手点击）；`rowClass` 支持按行附加自定义类名，同时应用到左右两侧。
 - **可控分组折叠与 `#group` 插槽**：`v-model:collapsedGroups` 可受控或默认指定折叠的分组名列表；`#group` 插槽接收 `{ group, title, resources, count, collapsed, toggle }`，用于自定义组头外观或操作。
-- **任务条标签、内容与悬浮提示**：`barLabel` 控制任务名位置（`'auto' | 'inside' | 'outside' | 'none'`）；`#bar-content` 在任务条内部常驻渲染而不受 `barLabel` 影响；`#bar-tooltip` 与 `#marker-tooltip` 接入 `DouTooltip` 渲染自定义富提示并自动关闭原生 `title`，也可通过 `:native-title="false"` 单独关闭原生 `title`；任务自身的 `class` 会附加到任务条元素上。
+- **任务条标签、内容与悬浮提示**：`barLabel` 控制任务名位置（`'auto' | 'inside' | 'outside' | 'none'`）。`auto` 在字体或字号变化后重新判断任务名能否放进条内，条外的可用宽度还受同一行下个任务的限制。`#bar-content` 在任务条内部常驻渲染而不受 `barLabel` 影响；`#bar-tooltip` 与 `#marker-tooltip` 接入 `DouTooltip` 渲染自定义富提示并自动关闭原生 `title`，也可通过 `:native-title="false"` 单独关闭原生 `title`；任务自身的 `class` 会附加到任务条元素上。
 - **顶部辅助轨道、画布图层与 `useScheduler()`**：`#rail` 与 `#rail-header` 在时间轴表头正下方渲染一条与时间轴及 `tableWidth` 同步的辅助轨道（默认高度 36px，可通过 `railHeight` 调整），适合绘制并发水位图或资源统计条；`#underlay` 与 `#overlay` 分别在任务条下方和上方提供与画布坐标系对齐的扩展图层，插槽参数和 `useScheduler()` 均提供 `viewport`、`xOf`、`timeAt`、`rowBox`、`barBox` 等几何信息。完整示例见[实时监控时间线](./timeline#实时监控时间线)。
 
 ## 键盘

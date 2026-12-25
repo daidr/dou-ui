@@ -11,6 +11,7 @@ import {
   matchesHotkey,
   useLocale,
   useElementSize,
+  useTextMeasure,
   type PointerHold,
   type VirtualElement,
 } from 'dou-ui'
@@ -445,6 +446,12 @@ function lookStyle(name: string | undefined, look: SheetLook) {
   }
   return compiled
 }
+/** The same effective style for rendering, editing and fitting the row or column. */
+function effectiveStyle(name: string | undefined, look?: SheetLook) {
+  if (look) return lookStyle(name, look)
+  return name ? styleCache.value.get(name) : undefined
+}
+
 /** The CSS that draws a look's bar. */
 const barCss = (bar: NonNullable<SheetLook['bar']>) =>
   `--dou-sheet-bar-from:${(bar.from * 100).toFixed(2)}%;--dou-sheet-bar-to:${(bar.to * 100).toFixed(2)}%;--dou-sheet-bar-color:${bar.color};`
@@ -922,11 +929,13 @@ const rows = useAxis(() => [rowCount.value, props.rowHeight, sizesOf('row', show
 const cols = useAxis(() => [colCount.value, props.colWidth, sizesOf('col', shownColSizes.value)])
 
 const styleCache = computed(() => {
-  const cache = new Map<string, { cls: string; css: string; align: boolean }>()
+  const cache = new Map<string, ReturnType<typeof compileStyle>>()
   for (const [name, style] of Object.entries(doc.value.styles ?? {}))
     cache.set(name, compileStyle(style))
   return cache
 })
+
+const faceOf = (style?: SheetStyle) => (style?.bold ? 1 : 0) + (style?.italic ? 2 : 0)
 
 function compileStyle(style: SheetStyle) {
   const cls: string[] = []
@@ -947,7 +956,13 @@ function compileStyle(style: SheetStyle) {
   if (style.align) cls.push(`is-align-${style.align}`)
   if (style.valign) cls.push(`is-valign-${style.valign}`)
   if (style.wrap) cls.push('is-wrap')
-  return { cls: cls.join(' '), css, align: style.align != null }
+  return {
+    cls: cls.join(' '),
+    css,
+    align: style.align != null,
+    face: faceOf(style),
+    wrap: style.wrap,
+  }
 }
 
 // Layout ---------------------------------------------------------------------------------
@@ -1144,6 +1159,8 @@ interface CellView {
   draw?: (draw: SheetDrawContext) => string
   /** What screen readers read for a cell type's own content. */
   label?: string
+  /** Full value behind the overflow mark. */
+  overflow?: string
   /** Why the value doesn't fit the cell's type; shown on hover and read out. */
   problem?: string
   /** Whether the value breaks its type or a rule, which a corner mark shows. */
@@ -1160,26 +1177,28 @@ interface CellView {
   colspan?: number
 }
 
-/**
- * The width of a digit in the grid's font, for fitting numbers into
- * narrow cells; measured once the grid is in the page.
- */
-const digitWidth = ref(0)
-
-function measureDigits() {
-  const el = root.value
-  const context = el && document.createElement('canvas').getContext('2d')
-  if (!el || !context) return
-  const font = getComputedStyle(el)
-  context.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
-  digitWidth.value = context.measureText('0123456789').width / 10
-}
-
-onMounted(() => {
-  measureDigits()
-  // a web font that comes in later is wider or narrower
-  void document.fonts?.ready.then(measureDigits)
-})
+// The four possible cell faces, including conditional styles. Measure the
+// small number alphabet once per face, not once per cell or rounding attempt.
+const bold = { fontWeight: 'var(--dou-font-weight-bold)' }
+const italic = { fontStyle: 'italic' }
+const faces = [
+  useTextMeasure(root),
+  useTextMeasure(root, bold),
+  useTextMeasure(root, italic),
+  useTextMeasure(root, { ...bold, ...italic }),
+]
+const numberWidths = computed(() =>
+  faces.map(({ value: measure }) => {
+    if (!measure) return undefined
+    const widths = new Map(Array.from('0123456789.-+Ee', (c) => [c, measure(c)]))
+    const general = (text: string) => {
+      let width = 0
+      for (const char of text) width += widths.get(char) ?? measure(char)
+      return width
+    }
+    return { general, measure, mark: measure('#') }
+  }),
+)
 
 const merges = computed(() => mergesOf(sheet.value))
 // a selection given from outside, or one a new merge now cuts through, grows over the merges
@@ -1231,6 +1250,7 @@ function cellView(
   let renderProps: CellView['props']
   let drawBox: CellView['draw']
   let label: string | undefined
+  let overflow: string | undefined
   let problem: string | undefined
   let invalid = false
   const look = on.looks.lookAt(row, col)
@@ -1257,14 +1277,7 @@ function cellView(
       ? (value as string)
       : (typed?.definition.format?.(value, typed.setup) ??
         formatValue(value, cell?.format, lang.value))
-    // a number without a format fits the cell, as far as its digits allow
-    if (typeof value === 'number' && !cell?.format && !typed?.definition.format && digitWidth.value)
-      text = fitNumber(value, Math.max(1, Math.floor((width - 16) / digitWidth.value)))
-    const style = look
-      ? lookStyle(cell?.style, look)
-      : cell?.style
-        ? styleCache.value.get(cell.style)
-        : undefined
+    const style = effectiveStyle(cell?.style, look)
     if (style) {
       if (style.cls) cls += ` ${style.cls}`
       css += style.css
@@ -1313,6 +1326,21 @@ function cellView(
         problem = ruleMessage(rule, messages.value)
       }
     }
+    // Fit only the display, after validation. Keep explicit formats intact;
+    // a partial currency amount or percentage is not a valid abbreviation.
+    if (typeof value === 'number' && !render && !typed?.definition.format) {
+      const face = style?.face ?? 0
+      const widths = numberWidths.value[face]
+      const room = width - 17 // two 8px paddings and the right grid line
+      if (widths) {
+        if (!cell?.format) text = fitNumber(value, room, widths.general, text)
+        else if (!style?.wrap && widths.measure(text) > room) text = '#'
+        if (text === '#') {
+          overflow = String(value)
+          if (room < widths.mark) cls += ' is-narrow-number'
+        }
+      }
+    }
   } else if (look?.style) {
     // an empty cell takes on a look too, such as a fill for blanks
     const style = lookStyle(undefined, look)
@@ -1332,6 +1360,7 @@ function cellView(
       if (right === b.right) cls += ' is-edge-right'
     }
     if (row === active.value.row && col === active.value.col) cls += ' is-active'
+    if (row === editing.value?.row && col === editing.value.col) cls += ' is-editing'
   }
   const view: CellView = { col, text, cls, css }
   if (render) {
@@ -1339,6 +1368,7 @@ function cellView(
     view.props = renderProps
     view.label = label
   }
+  if (overflow) view.overflow = overflow
   if (drawBox) view.draw = drawBox
   if (problem) view.problem = problem
   if (invalid) view.invalid = true
@@ -1474,7 +1504,7 @@ const memoBase = computed(() => [
   frozenHeight.value,
   styleCache.value,
   lang.value,
-  digitWidth.value,
+  numberWidths.value,
   engineId.value,
   doc.value.types,
   cellTypes.value,
@@ -1484,13 +1514,14 @@ const memoBase = computed(() => [
   compared.value,
 ])
 
-/** The selection as it touches one row. */
+/** The selection and the open editor as they touch one row. */
 function rowMarks(row: number) {
   let key = ''
   for (const b of selectedBounds.value)
     if (row >= b.top && row <= b.bottom)
       key += `${b.left},${b.right},${+(row === b.top)}${+(row === b.bottom)};`
   if (row === active.value.row) key += `@${active.value.col}`
+  if (row === editing.value?.row) key += `!${editing.value.col}`
   return key
 }
 
@@ -1809,7 +1840,7 @@ const editing = shallowRef<{
   mode: 'enter' | 'edit'
 } | null>(null)
 const editorSize = shallowRef({ width: 0, height: 0 })
-let measure: CanvasRenderingContext2D | null | undefined
+let editorMeasure: CanvasRenderingContext2D | null | undefined
 /** What is typed in the editor, and whether anything was typed since it opened. */
 const editText = ref('')
 const editTyped = ref(false)
@@ -1895,7 +1926,8 @@ function beginEdit(mode: 'enter' | 'edit', text?: string) {
     ? editText.value.length
     : (owner?.selectionStart ?? el.selectionStart)
   pointing.value = null
-  fitEditor()
+  // The new cell's width must be applied before measuring its wrapped lines.
+  editorSize.value = { width: 0, height: 0 }
   return true
 }
 
@@ -2138,6 +2170,17 @@ function editActive() {
   beginEdit('edit', editTextAt(row, col))
 }
 
+const editorStyle = computed(() => {
+  const e = editing.value
+  if (!e) return undefined
+  const name = cellOf(sheet.value.cells[e.row]?.[e.col])?.style
+  return effectiveStyle(name, looks.value.lookAt(e.row, e.col))
+})
+const editorClass = computed(() => editorStyle.value?.cls ?? '')
+
+// Opening the editor also changes its weight, slant and wrapping classes.
+watch([editing, editorStyle, numberWidths], fitEditor, { flush: 'post' })
+
 /** Grows the editor to fit its text, up to the edge of the view. */
 function fitEditor() {
   const el = editor.value
@@ -2146,22 +2189,21 @@ function fitEditor() {
   const rect = cellRect(e)
   const maxWidth = Math.max(rect.width, viewWidth.value - rect.x)
   const maxHeight = Math.max(rect.height, viewHeight.value - rect.y)
-  const line = sheet.value.cells[e.row]?.[e.col]
-  const style = cellOf(line)?.style
-  if (style && doc.value.styles?.[style]?.wrap) {
+  if (editorStyle.value?.wrap) {
+    const previous = el.style.height
     el.style.height = '0px'
     const height = Math.min(maxHeight, Math.max(rect.height, el.scrollHeight))
-    el.style.height = ''
+    el.style.height = previous
     editorSize.value = { width: rect.width, height }
     return
   }
-  measure ??= document.createElement('canvas').getContext('2d')
+  editorMeasure ??= document.createElement('canvas').getContext('2d')
   const lines = el.value.split('\n')
   let widest = 0
-  if (measure) {
+  if (editorMeasure) {
     const font = getComputedStyle(el)
-    measure.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
-    for (const text of lines) widest = Math.max(widest, measure.measureText(text).width)
+    editorMeasure.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
+    for (const text of lines) widest = Math.max(widest, editorMeasure.measureText(text).width)
   }
   const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 20
   editorSize.value = {
@@ -2182,14 +2224,6 @@ const inputStyle = computed(() => {
   const { width, height } = editorSize.value
   // over the active cell's ring, which covers the grid lines around it
   return `left:${rect.x - 1}px;top:${rect.y - 1}px;width:${Math.max(width, rect.width) + 1}px;height:${Math.max(height, rect.height) + 1}px`
-})
-
-const editorClass = computed(() => {
-  const e = editing.value
-  if (!e) return ''
-  const line = sheet.value.cells[e.row]?.[e.col]
-  const name = cellOf(line)?.style
-  return name ? (styleCache.value.get(name)?.cls ?? '') : ''
 })
 
 function onInput() {
@@ -3970,28 +4004,21 @@ function resizeLines(axis: SheetAxisName, index: number, size: number | undefine
   if (changed && size) announce(format(messages.value.resized, { size }))
 }
 
-let fitCanvas: CanvasRenderingContext2D | null | undefined
-
 /** The width that fits the widest text in a column, or the height that fits a row's wrapped text. */
 function fitSize(axis: SheetAxisName, index: number): number | undefined {
   const cells = sheet.value.cells
-  const font = root.value ? getComputedStyle(root.value) : null
   if (axis === 'col') {
-    fitCanvas ??= document.createElement('canvas').getContext('2d')
-    if (!fitCanvas || !font) return undefined
-    const plain = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
-    const bold = `${font.fontStyle} 600 ${font.fontSize} ${font.fontFamily}`
     let widest = 0
     for (const [row, line] of cells.entries()) {
       const input = line?.[index]
       if (isBlank(input)) continue
       const cell = cellOf(input)
-      const style = cell?.style ? doc.value.styles?.[cell.style] : undefined
-      fitCanvas.font = style?.bold ? bold : plain
+      const style = effectiveStyle(cell?.style, looks.value.layoutAt(row, index))
+      const measure = faces[style?.face ?? 0]!.value
+      if (!measure) return undefined
       const value = shownValue(valueOf(input), resultAt, row, index)
       const text = formatValue(value, cell?.format, lang.value)
-      for (const part of text.split('\n'))
-        widest = Math.max(widest, fitCanvas.measureText(part).width)
+      for (const part of text.split('\n')) widest = Math.max(widest, measure(part))
     }
     // the cell's padding and its grid line
     return widest ? Math.ceil(widest) + 18 : undefined
@@ -4004,8 +4031,11 @@ function fitSize(axis: SheetAxisName, index: number): number | undefined {
   root.value.appendChild(probe)
   line.forEach((input, col) => {
     const cell = cellOf(input)
-    if (isBlank(input) || !cell?.style || !doc.value.styles?.[cell.style]?.wrap) return
-    probe.style.width = `${cols.value.size(col) - 16}px`
+    if (!cell || isBlank(input)) return
+    const style = effectiveStyle(cell.style, looks.value.layoutAt(index, col))
+    if (!style?.wrap) return
+    probe.className = `dou-sheet__probe ${style.cls}`
+    probe.style.width = `${cols.value.size(col) - 17}px`
     const value = shownValue(cell.value ?? null, resultAt, index, col)
     probe.textContent = formatValue(value, cell.format, lang.value)
     tallest = Math.max(tallest, probe.offsetHeight + 9)
@@ -7096,7 +7126,7 @@ defineExpose<SheetExpose>({
                 :aria-hidden="cell.hidden || undefined"
                 :aria-rowspan="cell.rowspan"
                 :aria-colspan="cell.colspan"
-                :title="cell.problem ?? cell.was"
+                :title="cell.problem ?? cell.was ?? cell.overflow"
                 :aria-invalid="cell.invalid || undefined"
                 :style="cell.css"
               >
@@ -7138,7 +7168,7 @@ defineExpose<SheetExpose>({
                 :aria-hidden="cell.hidden || undefined"
                 :aria-rowspan="cell.rowspan"
                 :aria-colspan="cell.colspan"
-                :title="cell.problem ?? cell.was"
+                :title="cell.problem ?? cell.was ?? cell.overflow"
                 :aria-invalid="cell.invalid || undefined"
                 :style="cell.css"
               >
@@ -7218,7 +7248,7 @@ defineExpose<SheetExpose>({
                 :aria-hidden="cell.hidden || undefined"
                 :aria-rowspan="cell.rowspan"
                 :aria-colspan="cell.colspan"
-                :title="cell.problem ?? cell.was"
+                :title="cell.problem ?? cell.was ?? cell.overflow"
                 :aria-invalid="cell.invalid || undefined"
                 :style="cell.css"
               >
@@ -7260,7 +7290,7 @@ defineExpose<SheetExpose>({
                 :aria-hidden="cell.hidden || undefined"
                 :aria-rowspan="cell.rowspan"
                 :aria-colspan="cell.colspan"
-                :title="cell.problem ?? cell.was"
+                :title="cell.problem ?? cell.was ?? cell.overflow"
                 :aria-invalid="cell.invalid || undefined"
                 :style="cell.css"
               >

@@ -31,6 +31,7 @@ const { t } = useLocale()
 const textRef = useTemplateRef<HTMLElement>('text')
 const contentRef = useTemplateRef<HTMLElement>('content')
 const sampleRef = useTemplateRef<HTMLElement>('sample')
+const metricsRef = useTemplateRef<HTMLElement>('metrics')
 
 const innerExpanded = ref(false)
 const expanded = computed(() => props.expandable && (props.expanded ?? innerExpanded.value))
@@ -43,13 +44,14 @@ function toggle() {
 const truncated = ref(false)
 let observation: ReturnType<typeof observeText>
 watch(
-  [textRef, sampleRef],
-  ([el, sample], _, cleanup) => {
-    if (!el || !sample) return
+  [textRef, sampleRef, metricsRef],
+  ([el, sample, metrics], _, cleanup) => {
+    if (!el || !sample || !metrics) return
     syncSample()
     observation = observeText({
       el,
       sample,
+      metrics,
       toggle: () => (!showToggle.value ? undefined : expanded.value ? 'expanded' : 'collapsed'),
       update: (value) => {
         truncated.value = value
@@ -117,7 +119,10 @@ defineExpose<EllipsisExpose>({
           </slot>
         </button>
         <span ref="content"><slot /></span>
-        <span aria-hidden="true" :class="ns.e('probe')"><span ref="sample" /></span>
+        <span aria-hidden="true" :class="ns.e('probe')">
+          <span ref="sample" />
+          <span ref="metrics" :class="ns.e('metrics')" />
+        </span>
       </span>
     </component>
     <template #content>

@@ -39,6 +39,8 @@ try {
     const font = new FontFace('Late', source)
     document.fonts.add(font)
     await font.load()
+    // Allow for platforms with wider monospace fallbacks than Consolas.
+    document.fonts.add(await new FontFace('Narrow', source, { sizeAdjust: '90%' }).load())
     const subset = new FontFace('Cyrillic', source, {
       unicodeRange: 'U+0400-04FF',
       // Keep the second word narrow enough even with a wider monospace fallback.
@@ -52,25 +54,28 @@ try {
   await page.locator('#mount').click()
   await settle()
   assert.equal(await page.locator('#early .is-truncated').count(), 1)
-  // Only the Cyrillic glyphs change. No Vue updates, resize or font loads.
-  const subset = page.locator('#subset')
-  for (const cut of [false, true, false, true, false]) {
-    await subset.evaluate(
-      (el, fallback) => (el.style.fontFamily = fallback ? 'Arial, sans-serif' : ''),
-      cut,
-    )
-    await settle()
-    const body = subset.locator('.dou-ellipsis__text').last()
-    assert.deepEqual(await body.evaluate((el) => [el.clientHeight, el.scrollHeight]), [
-      52,
-      cut ? 78 : 52,
-    ])
-    assert.equal(await subset.locator('.is-truncated').count(), cut ? 2 : 0)
-    assert.equal(await subset.getByRole('button').count(), Number(cut))
-    assert.equal(
-      await subset.locator('.dou-ellipsis').last().getAttribute('tabindex'),
-      cut ? '0' : null,
-    )
+  // The Cyrillic subset misses Latin samples. Conversely, the bold label
+  // wraps differently from its plain text. Only change the ancestor font.
+  for (const selector of ['#subset', '#styled']) {
+    const example = page.locator(selector)
+    for (const cut of [false, true, false, true, false]) {
+      await example.evaluate(
+        (el, fallback) => (el.style.fontFamily = fallback ? 'Arial, sans-serif' : ''),
+        cut,
+      )
+      await settle()
+      const body = example.locator('.dou-ellipsis__text').last()
+      assert.deepEqual(await body.evaluate((el) => [el.clientHeight, el.scrollHeight]), [
+        52,
+        cut ? 78 : 52,
+      ])
+      assert.equal(await example.locator('.is-truncated').count(), cut ? 2 : 0)
+      assert.equal(await example.getByRole('button').count(), Number(cut))
+      assert.equal(
+        await example.locator('.dou-ellipsis').last().getAttribute('tabindex'),
+        cut ? '0' : null,
+      )
+    }
   }
   await toggle.press('Enter')
   await settle()

@@ -33,13 +33,22 @@
     overflow: hidden;
     visibility: hidden;
 
-    > span {
+    > span:first-child {
       display: block;
       width: auto;
 
       &::before {
         content: attr(data-text);
       }
+    }
+  }
+
+  .dou-ellipsis__metrics {
+    display: block;
+    width: max-content;
+
+    &::before {
+      content: 'iW0中';
     }
   }
 

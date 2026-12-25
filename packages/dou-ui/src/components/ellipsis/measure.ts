@@ -1,6 +1,7 @@
 interface Measurement {
   el: HTMLElement
   sample: HTMLElement
+  metrics: HTMLElement
   toggle: () => 'expanded' | 'collapsed' | undefined
   update: (truncated: boolean) => void
 }
@@ -51,8 +52,8 @@ function createQueue(doc: Document) {
   }
 
   // A clamped box can keep its size while its scrollHeight changes. Observe
-  // the unclamped line breaks of this text: cached unicode-range faces
-  // can affect only one script and don't fire a font loading event.
+  // both the natural line breaks (for cached unicode-range faces) and
+  // inherited font metrics (a styled slot may break differently from plain text).
   const observer =
     view.ResizeObserver &&
     new view.ResizeObserver((entries) => {
@@ -65,7 +66,8 @@ function createQueue(doc: Document) {
   if (doc.fonts?.status === 'loading') void doc.fonts.ready.then(onFonts)
 
   return (item: Measurement) => {
-    for (const target of [item.el, item.sample]) {
+    const elements = [item.el, item.sample, item.metrics]
+    for (const target of elements) {
       targets.set(target, item)
       observer?.observe(target)
     }
@@ -73,7 +75,7 @@ function createQueue(doc: Document) {
       schedule: () => schedule(item),
       stop() {
         pending.delete(item)
-        for (const target of [item.el, item.sample]) {
+        for (const target of elements) {
           targets.delete(target)
           observer?.unobserve(target)
         }

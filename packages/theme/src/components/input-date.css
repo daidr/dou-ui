@@ -144,9 +144,42 @@
     white-space: nowrap;
   }
 
-  .dou-input-date.is-range .dou-input-date__value {
-    flex-basis: 0;
-    justify-content: center;
+  .dou-input-date__fields,
+  .dou-input-date__endpoint {
+    display: contents;
+  }
+
+  /* Wrap whole endpoints first, including the glyph that introduces each one. */
+  .dou-input-date.is-range {
+    height: auto;
+    min-width: 0;
+
+    & .dou-input-date__fields,
+    & .dou-input-date__endpoint {
+      display: flex;
+      flex: 1 1 auto;
+      align-items: center;
+      column-gap: var(--dou-input-date-gap);
+      min-width: 0;
+    }
+
+    & .dou-input-date__fields {
+      flex-wrap: wrap;
+    }
+
+    & .dou-input-date__endpoint {
+      min-height: calc(var(--dou-input-date-height) - 2px);
+    }
+
+    & .dou-input-date__value {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    & .dou-input-date__literal {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
   }
 
   .dou-input-date__literal {

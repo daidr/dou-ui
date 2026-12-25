@@ -8,6 +8,8 @@
 
 `siblings`（默认 1）是当前页两侧各显示几页，`boundaries`（默认 1）是首尾各固定显示几页，其余用省略号代替。
 
+容器放不下整排按钮时，分页先省去当前页两侧的邻页，仍放不下就显示“当前页 / 总页数”。上一页和下一页按钮始终与页码在一起；容器变宽后会恢复原来的设置。设置 `simple` 可始终使用简洁模式。
+
 ## 总数与每页条数
 
 `showTotal` 显示条目总数；传入 `pageSizes` 时显示每页条数的选择器。切换每页条数时会停在包含当前第一条的那一页。
@@ -16,7 +18,7 @@
 
 ## 跳页
 
-页数很多时，点击省略号会列出它省略的页码，可以直接选一页跳过去。列表只渲染可见的几行，省略了上万页也不卡；打开后焦点在列表上，方向键、<DouKbd>PageUp</DouKbd> / <DouKbd>PageDown</DouKbd>、<DouKbd>Home</DouKbd> / <DouKbd>End</DouKbd> 移动，<DouKbd>Enter</DouKbd> 跳转。`showJumper` 再加一个输入页码的框，按 <DouKbd>Enter</DouKbd> 或离开输入框时跳转，超出范围的页码会被收进范围。
+页数很多时，点击省略号会列出它省略的页码，可以直接选一页跳过去。列表分段滚动，只渲染可见区域附近的页码。打开后焦点在列表上，按方向键逐行移动，按 <DouKbd>PageUp</DouKbd> / <DouKbd>PageDown</DouKbd> 翻屏。即使有百万页，也可以按 <DouKbd>Home</DouKbd> / <DouKbd>End</DouKbd> 选中这段范围的首项或末项，再按 <DouKbd>Enter</DouKbd> 跳转。`showJumper` 再加一个输入页码的框，按 <DouKbd>Enter</DouKbd> 或离开输入框时跳转，超出范围的页码会被收进范围。
 
 <DocDemo src="pagination/jump" column />
 

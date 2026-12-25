@@ -11,13 +11,23 @@
     --dou-pagination-font-size: var(--dou-font-size-md);
     --dou-pagination-gap: 2px;
 
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--dou-pagination-gap);
+    /* Keep the full intrinsic width in shrink-to-fit flex/grid parents even
+       when the interactive row has collapsed to the simple layout. */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     color: var(--dou-color-text-secondary);
     font-size: var(--dou-pagination-font-size);
     font-variant-numeric: tabular-nums;
+  }
+
+  .dou-pagination__body {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: inherit;
+    gap: var(--dou-pagination-gap);
   }
 
   .dou-pagination--sm {
@@ -30,10 +40,36 @@
     --dou-pagination-gap: 4px;
   }
 
+  /* The steps and pages form one flex item, separate from optional extras. */
+  .dou-pagination__controls,
   .dou-pagination__pages {
     display: flex;
     align-items: center;
     gap: var(--dou-pagination-gap);
+  }
+
+  .dou-pagination__controls {
+    flex: none;
+    max-width: 100%;
+  }
+
+  .dou-pagination__measures {
+    grid-area: 1 / 1;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+
+    & .dou-pagination__controls {
+      width: max-content;
+      max-width: none;
+    }
+
+    & [data-label]::before {
+      content: attr(data-label);
+    }
+  }
+
+  .dou-pagination__pages {
     padding: 0;
     margin: 0;
     list-style: none;
@@ -67,13 +103,10 @@
       color: var(--dou-color-text);
     }
 
-    /* on touch screens, at least a 40px target without changing the layout */
+    /* Real targets keep adjacent pages' hit areas from overlapping. */
     @media (pointer: coarse) {
-      &::after {
-        content: '';
-        position: absolute;
-        inset: min(0px, calc((var(--dou-pagination-size) - 40px) / 2));
-      }
+      min-width: max(40px, var(--dou-pagination-size));
+      height: max(40px, var(--dou-pagination-size));
     }
 
     &:focus-visible {
@@ -126,7 +159,7 @@
   }
 
   .dou-pagination__gap-list {
-    width: 120px;
+    min-width: 120px;
     border-radius: var(--dou-radius-control);
     outline: none;
     font-variant-numeric: tabular-nums;
@@ -156,8 +189,12 @@
 
   .dou-pagination__simple {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 0 8px;
   }
 
@@ -172,6 +209,7 @@
 
   .dou-pagination__total {
     margin-right: 10px;
+    overflow-wrap: anywhere;
     color: var(--dou-color-text-tertiary);
   }
 
@@ -179,6 +217,7 @@
     display: inline-flex;
     flex: none;
     width: 7.5em;
+    max-width: calc(100% - 10px);
     margin-left: 10px;
   }
 
@@ -187,11 +226,17 @@
     flex: none;
     align-items: center;
     gap: 6px;
+    max-width: calc(100% - 10px);
     margin-left: 10px;
     color: var(--dou-color-text-tertiary);
   }
 
   .dou-pagination__jump {
-    width: 4.5em;
+    width: max(
+      4.5em,
+      calc(var(--dou-pagination-digits) * 1ch + 2 * var(--dou-input-number-padding-x) + 4px)
+    );
+    min-width: 0;
+    font-size: max(var(--dou-font-size-input-min, 0px), var(--dou-pagination-font-size));
   }
 }

@@ -134,8 +134,69 @@
     }
   }
 
-  .dou-date-picker.is-range .dou-date-picker__input {
-    text-align: center;
+  .dou-date-picker__fields,
+  .dou-date-picker__endpoint,
+  .dou-date-picker__value {
+    display: contents;
+  }
+
+  .dou-date-picker.is-range {
+    height: auto;
+    min-width: 0;
+
+    & .dou-date-picker__fields,
+    & .dou-date-picker__endpoint {
+      display: flex;
+      flex: 1 1 auto;
+      align-items: center;
+      column-gap: var(--dou-date-picker-gap);
+      min-width: 0;
+    }
+
+    & .dou-date-picker__fields {
+      flex-wrap: wrap;
+    }
+
+    /* The text, not the browser's default input width, sizes each flex item.
+       Even a single long formatted date can wrap when not being edited. */
+    & .dou-date-picker__value {
+      position: relative;
+      display: grid;
+      flex: 1 1 auto;
+      align-items: center;
+      min-width: 0;
+      min-height: calc(var(--dou-date-picker-height) - 2px);
+      font-size: max(var(--dou-font-size-input-min, 0px), 1em);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    & .dou-date-picker__mirror {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    & .dou-date-picker__input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      text-align: center;
+
+      &:not(:focus) {
+        opacity: 0;
+      }
+
+      &:placeholder-shown + .dou-date-picker__mirror {
+        color: var(--dou-color-text-tertiary);
+      }
+
+      &:focus + .dou-date-picker__mirror {
+        visibility: hidden;
+      }
+    }
   }
 
   .dou-date-picker__clear {

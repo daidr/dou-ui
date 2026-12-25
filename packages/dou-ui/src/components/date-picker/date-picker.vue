@@ -219,7 +219,6 @@ const popup = usePopup({
 const { triggerRef, panelRef, rendered, theme, placement, panelStyle } = popup
 
 const calendarRef = useTemplateRef<CalendarExpose>('calendar')
-const startRef = useTemplateRef<HTMLInputElement>('start')
 const fieldRef = useTemplateRef<HTMLElement>('field')
 
 function show() {
@@ -232,7 +231,7 @@ function hide() {
 }
 
 function focus() {
-  startRef.value?.focus()
+  fieldRef.value?.querySelector('input')?.focus()
 }
 
 async function focusCalendar() {
@@ -458,39 +457,31 @@ defineExpose<DatePickerExpose>({
       @mousedown="onFieldMousedown"
       @focusout="onFocusout"
     >
-      <CalendarIcon :class="ns.e('icon')" />
-      <input
-        ref="start"
-        v-model="texts[0]"
-        v-bind="inputAttrs(0)"
-        :id="formItem?.inputId"
-        :class="ns.e('input')"
-        type="text"
-        :inputmode="coarse ? 'none' : undefined"
-        autocomplete="off"
-        :placeholder="placeholders[0]"
-        :disabled="disabled"
-        :readonly="readonly"
-        @input="onInput(0)"
-        @keydown="onKeydown"
-      />
-      <template v-if="isRange">
-        <ArrowRightIcon :class="ns.e('separator')" />
-        <input
-          ref="end"
-          v-model="texts[1]"
-          v-bind="inputAttrs(1)"
-          :class="ns.e('input')"
-          type="text"
-          :inputmode="coarse ? 'none' : undefined"
-          autocomplete="off"
-          :placeholder="placeholders[1]"
-          :disabled="disabled"
-          :readonly="readonly"
-          @input="onInput(1)"
-          @keydown="onKeydown"
-        />
-      </template>
+      <span :class="ns.e('fields')">
+        <span v-for="(placeholder, index) in placeholders" :key="index" :class="ns.e('endpoint')">
+          <CalendarIcon v-if="index === 0" :class="ns.e('icon')" />
+          <ArrowRightIcon v-else :class="ns.e('separator')" aria-hidden="true" />
+          <span :class="ns.e('value')">
+            <input
+              v-model="texts[index]"
+              v-bind="inputAttrs(index)"
+              :id="index === 0 ? formItem?.inputId : undefined"
+              :class="ns.e('input')"
+              type="text"
+              :inputmode="coarse ? 'none' : undefined"
+              autocomplete="off"
+              :placeholder="placeholder"
+              :disabled="disabled"
+              :readonly="readonly"
+              @input="onInput(index)"
+              @keydown="onKeydown"
+            />
+            <span v-if="isRange" :class="ns.e('mirror')" aria-hidden="true">{{
+              texts[index] || placeholder
+            }}</span>
+          </span>
+        </span>
+      </span>
       <button
         v-if="showClear"
         type="button"

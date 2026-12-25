@@ -191,6 +191,56 @@ try {
     assert.deepEqual((await heights())[3], early[3])
     await width(358)
 
+    // Load first, then switch only Cyrillic і (not Latin i). The inherited
+    // sample keeps its width and there is no further loadingdone event.
+    await page.evaluate(async () => {
+      const face = new FontFace(
+        'DraftCached',
+        'local("Courier New"),local("DejaVu Sans Mono"),local("Menlo")',
+        { unicodeRange: 'U+0456' },
+      )
+      document.fonts.add(await face.load())
+      document.body.style.fontFamily = 'Arial, sans-serif'
+    })
+    await write('\u0456'.repeat(65))
+    const original = await heights()
+    await page.evaluate(() => (document.body.style.fontFamily = 'DraftCached, Arial, sans-serif'))
+    await settled()
+    const cached = await heights()
+    for (const [i, [visible, content]] of cached.entries()) {
+      assert.ok(
+        visible > original[i][0] && visible >= content,
+        `cached: ${i} ${visible}/${content}`,
+      )
+    }
+    await page.evaluate(() => (document.body.style.fontFamily = 'Arial, sans-serif'))
+    await settled()
+    assert.deepEqual(await heights(), original)
+
+    // The editor ref survives a move and a detached frame. Both times a
+    // font switch on the new ancestor must still reach the same field.
+    await autosize.evaluate((el) => {
+      const host = document.createElement('div')
+      el.before(host)
+      host.append(el)
+    })
+    await settled()
+    await autosize.evaluate(
+      (el) => (el.parentElement.style.fontFamily = 'DraftCached, Arial, sans-serif'),
+    )
+    await settled()
+    assert.deepEqual((await heights())[3], cached[3])
+    await autosize.evaluate(async (el) => {
+      const host = el.parentElement
+      el.remove()
+      await new Promise(requestAnimationFrame)
+      host.append(el)
+    })
+    await settled()
+    await autosize.evaluate((el) => (el.parentElement.style.fontFamily = ''))
+    await settled()
+    assert.deepEqual(await heights(), original)
+
     await write('第一行\n'.repeat(14) + '末行')
     const capped = await fields.evaluateAll((els) =>
       els.map((el) => {

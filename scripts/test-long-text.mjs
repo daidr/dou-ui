@@ -55,6 +55,7 @@ try {
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
   const page = await browser.newPage({ hasTouch: true, reducedMotion: 'reduce' })
   page.setDefaultNavigationTimeout(90000)
+  page.setDefaultNavigationTimeout(90000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   for (const scene of ['cards', 'message', 'feedback']) {

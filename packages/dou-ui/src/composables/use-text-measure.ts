@@ -1,4 +1,5 @@
 import { shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { onFontsLoaded, watchFontStyles } from '../utils/font-loading'
 
 // One resize observer and one font subscription per document, including for grids
 // with several text styles. Neither depends on the number of rows or cells.
@@ -6,11 +7,6 @@ const observers = new WeakMap<Document, ReturnType<typeof createObserver>>()
 
 function createObserver(doc: Document) {
   const probes = new Map<Element, () => void>()
-  const hosts = new Map<
-    HTMLElement,
-    { changes: MutationObserver; checks: Map<HTMLElement, () => void>; reconnect: () => void }
-  >()
-  const Mutation = doc.defaultView?.MutationObserver
   const Resize = doc.defaultView?.ResizeObserver
   const observer =
     Resize &&
@@ -19,74 +15,22 @@ function createObserver(doc: Document) {
     })
   // A unicode-range face can load without changing the sample's width.
   const refresh = () => probes.forEach((update) => update())
-  doc.fonts?.addEventListener('loadingdone', refresh)
+  const stopFonts = onFontsLoaded(doc, refresh)
   return (host: HTMLElement, probe: HTMLElement, update: (force?: boolean) => void) => {
-    // A cached font covering only some characters can leave the probe unchanged.
-    // Watch attributes on the inheritance chain, never a grid's subtree.
-    let group = hosts.get(host)
-    if (!group && Mutation) {
-      const checks = new Map<HTMLElement, () => void>()
-      const chain = new Set<Node>()
-      let detached = false
-      const changes = new Mutation((records) => {
-        if (detached && !host.isConnected) return
-        const moved = records.some((record) => {
-          for (const node of record.removedNodes) if (chain.has(node)) return true
-          return false
-        })
-        if (detached || moved) bind()
-        else if (!records.some((record) => record.type === 'attributes')) return
-        checks.forEach((check) => check())
-      })
-      // A Teleport can move any ancestor without changing the host ref.
-      function bind() {
-        changes.disconnect()
-        chain.clear()
-        // Re-arm resize detection while detached (e.g. KeepAlive), so the
-        // first nonzero layout restores the chain even at the same width.
-        detached = !host.isConnected
-        if (detached) {
-          if (observer) {
-            for (const node of checks.keys()) {
-              observer.unobserve(node)
-              observer.observe(node)
-            }
-          } else changes.observe(doc, { childList: true, subtree: true })
-          return
-        }
-        for (let el: HTMLElement | null = host; el; el = el.parentElement) {
-          chain.add(el)
-          changes.observe(el, { attributes: true, childList: el !== host })
-        }
-      }
-      bind()
-      group = {
-        changes,
-        checks,
-        reconnect: () => {
-          if (detached && host.isConnected) bind()
-        },
-      }
-      hosts.set(host, group)
-    }
-    group?.checks.set(probe, update)
+    const styles = watchFontStyles(host, probe, observer, update)
     probes.set(probe, () => {
-      group?.reconnect()
+      styles?.reconnect()
       update(true)
     })
     observer?.observe(probe)
     // Parent onMounted callbacks can export a sheet before the first resize.
     update()
     return () => {
-      group?.checks.delete(probe)
-      if (group && !group.checks.size) {
-        group.changes.disconnect()
-        hosts.delete(host)
-      }
+      styles?.stop()
       observer?.unobserve(probe)
       probes.delete(probe)
       if (!probes.size) {
-        doc.fonts?.removeEventListener('loadingdone', refresh)
+        stopFonts()
         observers.delete(doc)
       }
     }

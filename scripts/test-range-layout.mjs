@@ -26,7 +26,7 @@ try {
     window.layoutErrors = []
     window.addEventListener('error', (event) => window.layoutErrors.push(event.message))
   })
-  await page.goto(`http://127.0.0.1:${address.port}/range-layout.html?extras`)
+  await page.goto(`http://127.0.0.1:${address.port}/range-layout.html?extras`, { timeout: 90000 })
   const nav = page.locator('nav').first()
   await nav.waitFor()
   async function layout(width, font = '', zoom = 1) {

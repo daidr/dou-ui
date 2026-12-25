@@ -1,4 +1,5 @@
 import { computed, watch, type Ref } from 'vue'
+import { onFontsLoaded, watchFontStyles } from '../../utils/font-loading'
 import type { TextareaAutosize } from './textarea'
 
 type Measure = () => { el: HTMLTextAreaElement; min: number; max: number; border: number } | null
@@ -46,17 +47,19 @@ function createLayoutQueue(doc: Document) {
       pending.clear()
     })
   }
-  const fontsChanged = () => fields.forEach(schedule)
+  const stopFonts = onFontsLoaded(doc, () => fields.forEach(schedule))
   return {
     schedule,
     add(measure: Measure) {
-      if (!fields.size) doc.fonts?.addEventListener('loadingdone', fontsChanged)
       fields.add(measure)
     },
     remove(measure: Measure) {
       fields.delete(measure)
       pending.delete(measure)
-      if (!fields.size) doc.fonts?.removeEventListener('loadingdone', fontsChanged)
+      if (!fields.size) {
+        stopFonts()
+        layouts.delete(doc)
+      }
       if (!pending.size && frame !== undefined) {
         view.cancelAnimationFrame(frame)
         frame = undefined
@@ -66,7 +69,11 @@ function createLayoutQueue(doc: Document) {
 }
 const layouts = new WeakMap<Document, ReturnType<typeof createLayoutQueue>>()
 
-function observe(el: HTMLTextAreaElement, measure: Measure) {
+function fontKey(font: CSSStyleDeclaration) {
+  return `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily} ${font.letterSpacing} ${font.wordSpacing}`
+}
+
+function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => boolean) {
   const doc = el.ownerDocument
   const layout = layouts.get(doc) ?? createLayoutQueue(doc)
   layouts.set(doc, layout)
@@ -96,6 +103,7 @@ function observe(el: HTMLTextAreaElement, measure: Measure) {
     typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver((entries) => {
+          styles?.reconnect()
           for (const entry of entries) {
             if (entry.target === el) {
               // Padding and borders change the available area even when the
@@ -112,11 +120,17 @@ function observe(el: HTMLTextAreaElement, measure: Measure) {
           }
         })
   const resize = () => layout.schedule(measure)
+  // A font switch can affect only characters outside the sample. Keep the
+  // draft out of the probe and ignore our own height and overflow writes.
+  const styles = watchFontStyles(el, sample, observer, () => {
+    if (fontChanged()) resize()
+  })
   if (observer) {
     observer.observe(el)
     observer.observe(sample)
   } else doc.defaultView?.addEventListener('resize', resize)
   return () => {
+    styles?.stop()
     observer?.disconnect()
     if (!observer) doc.defaultView?.removeEventListener('resize', resize)
     clip.remove()
@@ -140,11 +154,13 @@ export function useAutosize(
     const el = field.value
     return range() && el?.tagName === 'TEXTAREA' ? (el as HTMLTextAreaElement) : null
   })
+  let measuredFont = ''
   const measure: Measure = () => {
     const el = active.value
     const rows = range()
     if (!el?.isConnected || !rows) return null
     const style = getComputedStyle(el)
+    measuredFont = fontKey(style)
     const line = Number.parseFloat(style.lineHeight) || 20
     const padding = px(style.paddingTop) + px(style.paddingBottom)
     const border = px(style.borderTopWidth) + px(style.borderBottomWidth)
@@ -155,7 +171,7 @@ export function useAutosize(
   watch(
     active,
     (el, _, cleanup) => {
-      if (el) cleanup(observe(el, measure))
+      if (el) cleanup(observe(el, measure, () => fontKey(getComputedStyle(el)) !== measuredFont))
     },
     { flush: 'post' },
   )

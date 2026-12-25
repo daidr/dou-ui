@@ -1,3 +1,5 @@
+import { onFontsLoaded } from '../../utils/font-loading'
+
 interface Measurement {
   el: HTMLElement
   sample: HTMLElement
@@ -62,7 +64,7 @@ function createQueue(doc: Document) {
         if (item) schedule(item)
       }
     })
-  doc.fonts?.addEventListener?.('loadingdone', onFonts)
+  const stopFonts = onFontsLoaded(doc, onFonts)
   if (doc.fonts?.status === 'loading') void doc.fonts.ready.then(onFonts)
 
   return (item: Measurement) => {
@@ -82,7 +84,7 @@ function createQueue(doc: Document) {
         if (targets.size) return
         if (frame !== undefined) view.cancelAnimationFrame(frame)
         observer?.disconnect()
-        doc.fonts?.removeEventListener?.('loadingdone', onFonts)
+        stopFonts()
         queues.delete(doc)
       },
     }

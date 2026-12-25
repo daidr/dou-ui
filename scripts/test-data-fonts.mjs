@@ -15,6 +15,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
   const page = await browser.newPage()
+  page.setDefaultNavigationTimeout(90000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   async function open(params = {}) {

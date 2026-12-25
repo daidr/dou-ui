@@ -2,6 +2,7 @@
 import { CheckIcon, CloseIcon } from '@dou-ui/icons'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DouTooltip } from '../tooltip'
+import { onFontsLoaded } from '../../utils/font-loading'
 import { useNamespace } from '../../utils/namespace'
 import { useLocale } from '../config-provider/use-config'
 import type { StepItem, StepStatus, StepsProps, StepsSlots } from './steps'
@@ -116,7 +117,7 @@ function watchTexts() {
   el.querySelectorAll('.' + ns.e('text')).forEach((text) => observer!.observe(text))
 }
 
-const onFonts = () => remeasure()
+let stopFonts: (() => void) | undefined
 
 function onChange() {
   const now = whatItSays()
@@ -139,7 +140,7 @@ onMounted(() => {
     mutations = new MutationObserver(onChange)
     mutations.observe(root.value, { childList: true, characterData: true, subtree: true })
   }
-  document.fonts?.addEventListener('loadingdone', onFonts)
+  if (root.value) stopFonts = onFontsLoaded(root.value.ownerDocument, remeasure)
 })
 watch(
   () => [props.direction, props.size],
@@ -148,7 +149,7 @@ watch(
 onBeforeUnmount(() => {
   observer?.disconnect()
   mutations?.disconnect()
-  document.fonts?.removeEventListener('loadingdone', onFonts)
+  stopFonts?.()
 })
 watch(current, () => void nextTick(measure))
 

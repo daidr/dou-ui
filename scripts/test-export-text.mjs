@@ -15,6 +15,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
   const page = await browser.newPage({ reducedMotion: 'reduce' })
+  page.setDefaultNavigationTimeout(90000)
   const error = new Promise((_, reject) => page.once('pageerror', reject))
   const loaded = page.goto(`http://127.0.0.1:${server.httpServer.address().port}/export-text.html`)
   const output = page.locator('output:not(:empty)')

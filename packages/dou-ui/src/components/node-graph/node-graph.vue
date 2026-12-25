@@ -2,6 +2,7 @@
 import { FlagIcon, FocusIcon, InfoIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { CSSProperties } from 'vue'
+import { onFontsLoaded } from '../../utils/font-loading'
 import { useNamespace } from '../../utils/namespace'
 import { OnlyChild } from '../../utils/only-child'
 import { useLocale } from '../config-provider/use-config'
@@ -486,6 +487,7 @@ watch(
 )
 
 let rootObserver: ResizeObserver | undefined
+let stopFonts: (() => void) | undefined
 onMounted(() => {
   mounted.value = true
   measure()
@@ -502,11 +504,12 @@ onMounted(() => {
   }
   // Node widths are fixed once laid out, so a late web font would not
   // resize them: measure again whenever fonts finish loading.
-  document.fonts?.ready.then(measure)
-  document.fonts?.addEventListener?.('loadingdone', scheduleMeasure)
+  const doc = rootRef.value!.ownerDocument
+  doc.fonts?.ready.then(measure)
+  stopFonts = onFontsLoaded(doc, scheduleMeasure)
 })
 onBeforeUnmount(() => {
-  document.fonts?.removeEventListener?.('loadingdone', scheduleMeasure)
+  stopFonts?.()
   rootObserver?.disconnect()
   nodeObserver?.disconnect()
   cancelAnimationFrame(frame)

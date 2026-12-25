@@ -80,6 +80,7 @@ export function useTextMeasure(
           if (!observe) observers.set(doc, (observe = createObserver(doc)))
           const stop = observe(probe, update)
           return {
+            probe,
             check: () => update(),
             stop() {
               stop()

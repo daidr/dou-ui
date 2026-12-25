@@ -48,6 +48,45 @@ it('isolates errors without silencing subsequent font subscribers', () => {
   stopNext()
 })
 
+it('shares and releases the temporary observer for pre-mounted trees', () => {
+  const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+  const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+  const stops = Array.from({ length: 100 }, () =>
+    watchFontHost(document.createElement('div'), () => undefined),
+  )
+  expect(observe).toHaveBeenCalledExactlyOnceWith(document, { childList: true, subtree: true })
+  stops.forEach((stop) => stop())
+  expect(disconnect).toHaveBeenCalledOnce()
+})
+
+it.each(['disconnect', 'connect'])(
+  'does not retain a new subscription on synchronous disposal during %s',
+  async (phase) => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const released = vi.fn<() => void>()
+    const release = vi.fn<() => void>()
+    const stop = watchFontHost(host, (_, moving) => {
+      if (!moving)
+        return {
+          stop: () => {
+            released()
+            if (phase === 'disconnect') stop()
+          },
+        }
+      stop()
+      return { stop: release }
+    })
+    // Simulate adoption independently of happy-dom's iframe implementation.
+    const other = document.implementation.createHTMLDocument()
+    Object.defineProperty(other, 'defaultView', { value: window })
+    Object.defineProperty(host, 'ownerDocument', { value: other })
+    host.remove()
+    await vi.waitFor(() => expect(released).toHaveBeenCalledOnce())
+    expect(release).toHaveBeenCalledTimes(phase === 'connect' ? 1 : 0)
+  },
+)
+
 it('observes each shared ancestor once and releases it with the last host', () => {
   const host = document.createElement('div')
   const sibling = document.createElement('div')

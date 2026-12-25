@@ -97,13 +97,13 @@ export function observeText(item: Measurement) {
     return
   }
   let schedule: (() => void) | undefined
-  const stop = watchFontHost(item.el, (doc) => {
-    measure([item])
-    if (!doc.defaultView) return
+  const stop = watchFontHost(item.el, (doc, moving) => {
+    if (!moving) measure([item])
     let observe = queues.get(doc)
     if (!observe) queues.set(doc, (observe = createQueue(doc)))
     const binding = observe(item)
     schedule = binding.schedule
+    if (moving) schedule()
     return binding
   })
   return { schedule: () => schedule?.(), stop }

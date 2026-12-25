@@ -20,27 +20,41 @@ function notify(callbacks: Set<Check>, styleTarget?: HTMLElement) {
   }
 }
 
-function sharedEvent<T extends EventTarget>(type: string) {
-  const listeners = new WeakMap<T, { callbacks: Set<Refresh>; fire: Refresh }>()
+function share<T extends object>(subscribe: (target: T, fire: Refresh) => Refresh) {
+  const listeners = new WeakMap<T, { callbacks: Set<Refresh>; unsubscribe: Refresh }>()
   return (target: T | undefined, refresh: Refresh) => {
-    if (!target?.addEventListener) return () => {}
+    if (!target) return () => {}
     let group = listeners.get(target)
     if (!group) {
       const callbacks = new Set<Refresh>()
       const fire = () => notify(callbacks)
-      target.addEventListener(type, fire)
-      listeners.set(target, (group = { callbacks, fire }))
+      const unsubscribe = subscribe(target, fire)
+      listeners.set(target, (group = { callbacks, unsubscribe }))
     }
-    const { callbacks, fire } = group
+    const { callbacks, unsubscribe } = group
     callbacks.add(refresh)
     return () => {
       if (!callbacks.delete(refresh) || callbacks.size) return
-      target.removeEventListener(type, fire)
+      unsubscribe()
       listeners.delete(target)
     }
   }
 }
 
+function sharedEvent<T extends EventTarget>(type: string) {
+  return share<T>((target, fire) => {
+    target.addEventListener?.(type, fire)
+    return () => target.removeEventListener?.(type, fire)
+  })
+}
+
+// A detached tree may be prepared before the first mount. Share the fallback
+// observer until the last waiting host is inserted or disposed.
+const inserted = share<Document>((doc, fire) => {
+  const observer = new doc.defaultView!.MutationObserver(fire)
+  observer.observe(doc, { childList: true, subtree: true })
+  return () => observer.disconnect()
+})
 const loaded = sharedEvent<FontFaceSet>('loadingdone')
 const resized = sharedEvent<Window>('resize')
 
@@ -73,15 +87,19 @@ function observeNode(el: HTMLElement, Mutation: typeof MutationObserver) {
 const nodes = new WeakMap<HTMLElement, ReturnType<typeof observeNode>>()
 
 interface Binding {
-  stop: Refresh
+  stop: (moving?: boolean) => void
   check?: Check
+  probe?: HTMLElement
 }
 
 /** Follow the same element through Teleport and KeepAlive. Recreate only
  * document-bound resources on adoption, keeping the consumer's scheduler. */
-export function watchFontHost(host: HTMLElement, connect: (doc: Document) => Binding | undefined) {
+export function watchFontHost(
+  host: HTMLElement,
+  connect: (doc: Document, moving: boolean) => Binding | undefined,
+) {
   let doc = host.ownerDocument
-  let binding = connect(doc)
+  let binding = doc.defaultView ? connect(doc, false) : undefined
   const stops: Refresh[] = []
   let stopped = false
   let wasConnected = false
@@ -92,33 +110,38 @@ export function watchFontHost(host: HTMLElement, connect: (doc: Document) => Bin
   function move() {
     if (stopped) return
     clear()
-    if (host.ownerDocument !== doc) {
-      binding?.stop()
-      doc = host.ownerDocument
-      binding = connect(doc)
+    // Inert template contents have their own document but no layout. Wait
+    // for an actual window before exchanging queues and font subscriptions.
+    const target = host.ownerDocument
+    if (target !== doc && target.defaultView) {
+      const previous = binding
+      binding = undefined
+      previous?.stop(true)
+      // Publishing a new measurement can dispose a synchronous Vue scope.
+      if (stopped) return
+      doc = target
+      const next = connect(doc, true)
+      if (stopped) return next?.stop()
+      binding = next
     }
     bind()
-    binding?.check?.()
+    if (host.isConnected && host.ownerDocument === doc) binding?.check?.()
   }
   function bind() {
-    const view = doc.defaultView
+    const view = doc.defaultView ?? (typeof window !== 'undefined' ? window : null)
     const Mutation = view?.MutationObserver
     if (!Mutation) return
-    if (!host.isConnected) {
+    if (!host.isConnected || !host.ownerDocument.defaultView) {
       // A detached ancestor no longer reports insertions into its old parent.
-      if (wasConnected && view.ResizeObserver) {
-        const waiting = new view.ResizeObserver(() => {
-          if (host.isConnected) move()
-        })
-        waiting.observe(host)
-        stops.push(() => waiting.disconnect())
-        return
+      const resume = () => {
+        if (host.isConnected && host.ownerDocument.defaultView) move()
       }
-      const waiting = new Mutation(() => {
-        if (host.isConnected) move()
-      })
-      waiting.observe(doc, { childList: true, subtree: true })
-      stops.push(() => waiting.disconnect())
+      if ((wasConnected || !doc.defaultView) && view.ResizeObserver) {
+        const waiting = new view.ResizeObserver(resume)
+        // A non-replaced inline host has no observable size of its own.
+        waiting.observe(binding?.probe ?? host)
+        stops.push(() => waiting.disconnect())
+      } else stops.push(inserted(view.document, resume))
       return
     }
     wasConnected = true

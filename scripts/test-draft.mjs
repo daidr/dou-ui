@@ -385,6 +385,49 @@ async function checkMigration(page, url, settled) {
     return count
   })
   assert.equal(reads, 1)
+
+  // An inert template owns a windowless document. Once restored, an inline
+  // measure host must still observe subset changes that miss its sample.
+  await page.locator('main').evaluate(async (el) => {
+    const face = new FontFace(
+      'InlineCached',
+      'local("Courier New"),local("Menlo"),local("DejaVu Sans Mono")',
+      { unicodeRange: 'U+0456' },
+    )
+    document.fonts.add(await face.load())
+    const parent = el.parentElement
+    const template = document.createElement('template')
+    template.content.append(el)
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    parent.append(el)
+  })
+  await settled()
+  assert.deepEqual(await counts(), [1, 0])
+  assert.equal(await page.locator('main p').textContent(), originalWidth)
+  await page
+    .locator('main p')
+    .evaluate((el) => (el.style.fontFamily = 'InlineCached, Arial, sans-serif'))
+  await settled()
+  assert.notEqual(await page.locator('main p').textContent(), originalWidth)
+
+  // Preserve a multi-line height even during the very first frame of a move.
+  const timeline = await field.evaluate(async (el) => {
+    el.closest('main').style.fontFamily = ''
+    el.value = 'i'.repeat(200)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    const sizes = [el.clientHeight]
+    document.querySelector('#move').click()
+    for (let i = 0; i < 4; i++) {
+      await new Promise(requestAnimationFrame)
+      sizes.push(el.clientHeight)
+    }
+    return sizes
+  })
+  assert.ok(
+    timeline[0] > originalHeight && timeline.every((size) => size === timeline[0]),
+    JSON.stringify(timeline),
+  )
   await page.locator('#stop').click()
   await settled()
   assert.deepEqual(await counts(), [0, 0])

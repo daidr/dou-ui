@@ -39,9 +39,12 @@
             h('button', { id: 'move', onClick: () => (moved.value = !moved.value) }, '切换文档'),
             h('button', { id: 'stop', onClick: () => app.unmount() }, '卸载'),
             h(Teleport, { to: target.body, disabled: !moved.value }, [
-              h('main', { ref: host }, [
+              h('main', [
                 h(DouSteps, { items: [{ title: '初始文档' }, { title: '目标文档' }] }),
-                h('p', `Canvas 量宽：${Math.round(measure.value?.(value) ?? 0)} px`),
+                h('p', [
+                  h('span', { ref: host }),
+                  `Canvas 量宽：${Math.round(measure.value?.('\u0456'.repeat(65)) ?? 0)} px`,
+                ]),
                 h(DouEllipsis, { expandable: true }, () => value),
                 h(DouTextarea, { autosize: { minRows: 1 }, modelValue: value }),
                 h(DouNodeGraph, { nodes: [{ id: 'a', label: '字体变化' }], edges: [] }),

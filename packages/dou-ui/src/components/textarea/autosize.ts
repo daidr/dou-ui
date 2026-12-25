@@ -131,15 +131,17 @@ function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => b
       if (styleTarget === el && fitted.get(el) === el.style.cssText) return
       if (!observer || fontChanged()) layout.schedule(measure)
     },
-    stop() {
+    stop(moving = false) {
       observer?.disconnect()
       fitted.delete(el)
       clip.remove()
       el.removeEventListener('input', input)
       layout.remove(measure)
       queue.delete(measure)
-      el.style.height = ''
-      el.style.overflowY = ''
+      if (!moving) {
+        el.style.height = ''
+        el.style.overflowY = ''
+      }
     },
   }
 }
@@ -175,9 +177,15 @@ export function useAutosize(
     (el, _, cleanup) => {
       if (el)
         cleanup(
-          watchFontHost(el, () =>
-            observe(el, measure, () => fontKey(getComputedStyle(el)) !== measuredFont),
-          ),
+          watchFontHost(el, (_doc, moving) => {
+            const binding = observe(
+              el,
+              measure,
+              () => fontKey(getComputedStyle(el)) !== measuredFont,
+            )
+            if (moving) fitLater(measure)
+            return binding
+          }),
         )
     },
     { flush: 'post' },

@@ -141,8 +141,8 @@ onMounted(() => {
     mutations.observe(root.value, { childList: true, characterData: true, subtree: true })
   }
   if (root.value)
-    stopFonts = watchFontHost(root.value, (doc) => {
-      if (stopFonts) remeasure()
+    stopFonts = watchFontHost(root.value, (doc, moving) => {
+      if (moving) remeasure()
       return { stop: onFontsLoaded(doc, remeasure) }
     })
 })

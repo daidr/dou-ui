@@ -1,9 +1,9 @@
 type Refresh = () => void
-type Check = (styleTarget?: HTMLElement) => void
+type Check = (styleTarget?: Node) => void
 
 // Keep the isolation of separate DOM listeners: a failing synchronous
 // watcher must not prevent the other components from receiving the event.
-function notify(callbacks: Set<Check>, styleTarget?: HTMLElement) {
+function notify(callbacks: Set<Check>, styleTarget?: Node) {
   // Snapshot before invoking user code, which may replace subscriptions.
   const current = Array.from(callbacks)
   for (const refresh of current) {
@@ -55,6 +55,26 @@ const inserted = share<Document>((doc, fire) => {
   observer.observe(doc, { childList: true, subtree: true })
   return () => observer.disconnect()
 })
+// Insertion into another document leaves no mutation in the source tree.
+// Observe the first layout instead, sharing one observer per window.
+const waiting = new WeakMap<Window, ResizeObserver>()
+const resumeLayout = new WeakMap<Element, Refresh>()
+const laidOut = share<Element>((target, fire) => {
+  const view = target.ownerDocument.defaultView ?? window
+  let observer = waiting.get(view)
+  if (!observer) {
+    observer = new view.ResizeObserver((entries) => {
+      for (const entry of entries) resumeLayout.get(entry.target)?.()
+    })
+    waiting.set(view, observer)
+  }
+  resumeLayout.set(target, fire)
+  observer.observe(target)
+  return () => {
+    observer.unobserve(target)
+    resumeLayout.delete(target)
+  }
+})
 const loaded = sharedEvent<FontFaceSet>('loadingdone')
 const resized = sharedEvent<Window>('resize')
 
@@ -62,9 +82,21 @@ export function onFontsLoaded(doc: Document, refresh: Refresh) {
   return loaded(doc.fonts, refresh)
 }
 
+type Ancestor = Element | ShadowRoot
+
+// Include the shadow boundary itself: removal of its direct child isn't
+// visible on the host. Avoid instanceof across same-origin windows.
+function ancestorOf(el: Ancestor): Ancestor | null {
+  if (el.nodeType === Node.DOCUMENT_FRAGMENT_NODE) return (el as ShadowRoot).host
+  const parent = el.parentNode
+  return parent?.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in parent
+    ? (parent as ShadowRoot)
+    : el.parentElement
+}
+
 // One observer per ancestor, never the entire grid subtree. Index removals
 // by direct child so a batch of unrelated sibling inserts is scanned once.
-function observeNode(el: HTMLElement, Mutation: typeof MutationObserver) {
+function observeNode(el: Ancestor, Mutation: typeof MutationObserver) {
   const children = new Map<Node, Set<Refresh>>()
   const attributes = new Set<Check>()
   const observer = new Mutation((records) => {
@@ -84,7 +116,7 @@ function observeNode(el: HTMLElement, Mutation: typeof MutationObserver) {
   observer.observe(el, { attributes: true, childList: true })
   return { observer, children, attributes }
 }
-const nodes = new WeakMap<HTMLElement, ReturnType<typeof observeNode>>()
+const nodes = new WeakMap<Ancestor, ReturnType<typeof observeNode>>()
 
 interface Binding {
   stop: (moving?: boolean) => void
@@ -102,7 +134,6 @@ export function watchFontHost(
   let binding = doc.defaultView ? connect(doc, false) : undefined
   const stops: Refresh[] = []
   let stopped = false
-  let wasConnected = false
   function clear() {
     for (const stop of stops) stop()
     stops.length = 0
@@ -136,19 +167,18 @@ export function watchFontHost(
       const resume = () => {
         if (host.isConnected && host.ownerDocument.defaultView) move()
       }
-      if ((wasConnected || !doc.defaultView) && view.ResizeObserver) {
-        const waiting = new view.ResizeObserver(resume)
-        // A non-replaced inline host has no observable size of its own.
-        waiting.observe(binding?.probe ?? host)
-        stops.push(() => waiting.disconnect())
-      } else stops.push(inserted(view.document, resume))
+      // A non-replaced inline host has no observable size of its own.
+      stops.push(
+        view.ResizeObserver
+          ? laidOut(binding?.probe ?? host, resume)
+          : inserted(view.document, resume),
+      )
       return
     }
-    wasConnected = true
     const check = binding?.check
     if (check) stops.push(resized(view, check))
-    let child: HTMLElement | undefined
-    for (let el: HTMLElement | null = host; el; el = el.parentElement) {
+    let child: Ancestor | undefined
+    for (let el: Ancestor | null = host; el; el = ancestorOf(el)) {
       const parent = el
       const key = child
       child = el

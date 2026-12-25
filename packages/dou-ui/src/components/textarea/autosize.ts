@@ -127,7 +127,7 @@ function observe(el: HTMLTextAreaElement, measure: Measure, fontChanged: () => b
     observer.observe(sample)
   }
   return {
-    check(styleTarget?: HTMLElement) {
+    check(styleTarget?: Node) {
       if (styleTarget === el && fitted.get(el) === el.style.cssText) return
       if (!observer || fontChanged()) layout.schedule(measure)
     },

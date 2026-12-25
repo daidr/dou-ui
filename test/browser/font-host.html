@@ -22,7 +22,7 @@
     <div id="app"></div>
     <iframe title="目标文档"></iframe>
     <script type="module">
-      import { createApp, h, ref, Teleport } from 'vue'
+      import { createApp, effectScope, h, ref, Teleport } from 'vue'
       import { DouEllipsis, DouNodeGraph, DouSteps, DouTextarea, useTextMeasure } from 'dou-ui'
       import 'dou-ui/style.css'
 
@@ -31,6 +31,10 @@
       target.body.dataset.douTheme = 'light'
       const moved = ref(false)
       const value = 'i'.repeat(65)
+      // A fresh props array would trigger remeasurement on every Canvas update
+      // and mask missing font subscriptions.
+      const graph = { nodes: [{ id: 'a', label: '节点 · ' + 'i'.repeat(20) }], edges: [] }
+      const items = [{ title: '起点' }, { title: 'W'.repeat(22) }]
       const app = createApp({
         setup() {
           const host = ref()
@@ -40,20 +44,36 @@
             h('button', { id: 'stop', onClick: () => app.unmount() }, '卸载'),
             h(Teleport, { to: target.body, disabled: !moved.value }, [
               h('main', [
-                h(DouSteps, { items: [{ title: '初始文档' }, { title: '目标文档' }] }),
+                h(DouSteps, { items }),
                 h('p', [
                   h('span', { ref: host }),
                   `Canvas 量宽：${Math.round(measure.value?.('\u0456'.repeat(65)) ?? 0)} px`,
                 ]),
                 h(DouEllipsis, { expandable: true }, () => value),
                 h(DouTextarea, { autosize: { minRows: 1 }, modelValue: value }),
-                h(DouNodeGraph, { nodes: [{ id: 'a', label: '字体变化' }], edges: [] }),
+                h(DouNodeGraph, graph),
               ]),
             ]),
           ]
         },
       })
       app.mount('#app')
+
+      // Start only after the app has unmounted so no other subscriber or
+      // mutation in the source document can mask a missed first insertion.
+      window.startDetached = () => {
+        const scope = effectScope()
+        const main = document.createElement('main')
+        const host = document.createElement('span')
+        main.append(host)
+        const measure = scope.run(() => useTextMeasure(host))
+        target.body.append(main)
+        window.detached = {
+          main,
+          width: () => measure.value?.('\u0456'.repeat(65)),
+          stop: () => scope.stop(),
+        }
+      }
     </script>
   </body>
 </html>

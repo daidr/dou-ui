@@ -319,6 +319,13 @@ try {
   await server.close()
 }
 
+function graphWidth(context) {
+  return context.locator('.dou-node-graph__node').evaluate((el) => el.offsetWidth)
+}
+function compact(context) {
+  return context.locator('.dou-steps.is-compact').count()
+}
+
 async function checkMigration(page, url, settled) {
   await page.addInitScript(() => {
     window.subscriptions = new Set()
@@ -343,10 +350,16 @@ async function checkMigration(page, url, settled) {
   assert.deepEqual(await counts(), [1, 0])
   const originalWidth = await page.locator('main p').textContent()
   const originalHeight = await field.evaluate((el) => el.clientHeight)
+  const nodeWidth = await graphWidth(page)
+  assert.equal(await compact(page), 1)
   await move.click()
   await settled()
   assert.deepEqual(await counts(), [0, 1])
   const frame = page.frameLocator('iframe')
+  assert.equal(await compact(frame), 1)
+  assert.equal(await graphWidth(frame), nodeWidth)
+  if (process.env.SHOT)
+    await frame.locator('main').screenshot({ path: `${process.env.SHOT}-initial.png` })
   await frame.locator('main').evaluate(async (el) => {
     const doc = el.ownerDocument
     const face = new doc.defaultView.FontFace(
@@ -361,17 +374,26 @@ async function checkMigration(page, url, settled) {
   await settled()
   assert.notEqual(await frame.locator('main p').textContent(), originalWidth)
   assert.equal(await frame.locator('.is-truncated').count(), 1)
+  // The second title is hidden while compact, and the node already has a
+  // fixed width. Only the target document's font event can refresh both.
+  assert.equal(await compact(frame), 0)
+  assert.ok((await graphWidth(frame)) > nodeWidth)
   const [height, content] = await frame
     .locator('textarea')
     .evaluate((el) => [el.clientHeight, el.scrollHeight])
   assert.ok(height > originalHeight && height >= content)
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-frame.png` })
+  if (process.env.SHOT)
+    await frame.locator('main').screenshot({ path: `${process.env.SHOT}-frame.png` })
   await move.click()
   await settled()
+  if (process.env.SHOT)
+    await page.locator('main').screenshot({ path: `${process.env.SHOT}-returned.png` })
   assert.deepEqual(await counts(), [1, 0])
   assert.equal(await field.evaluate((el) => el.clientHeight), originalHeight)
   assert.equal(await page.locator('main p').textContent(), originalWidth)
   assert.equal(await page.locator('.is-truncated').count(), 0)
+  assert.equal(await compact(page), 1)
+  assert.equal(await graphWidth(page), nodeWidth)
   const reads = await field.evaluate(async (el) => {
     let count = 0
     const read = window.getComputedStyle
@@ -430,5 +452,51 @@ async function checkMigration(page, url, settled) {
   )
   await page.locator('#stop').click()
   await settled()
+  assert.deepEqual(await counts(), [0, 0])
+
+  // Create the measure host off-screen in the parent, then insert it
+  // directly into the existing frame. The parent receives no childList event.
+  await page.evaluate(async () => {
+    const target = frames[0]
+    const face = new target.FontFace(
+      'Subset',
+      'local("Courier New"),local("Menlo"),local("DejaVu Sans Mono")',
+      { unicodeRange: 'U+0456' },
+    )
+    target.document.fonts.add(await face.load())
+    window.startDetached()
+  })
+  await settled()
+  assert.deepEqual(await counts(), [0, 1])
+  const width = () => page.evaluate(() => window.detached.width())
+  const narrow = await width()
+  assert.ok(narrow > 0)
+  await page.evaluate(() => (window.detached.main.style.fontFamily = 'Subset, Arial, sans-serif'))
+  await settled()
+  const wide = await width()
+  assert.ok(wide > narrow)
+
+  // The shadow host supplies the font. Removing main reports a childList
+  // change on the ShadowRoot itself, not on that host or the document.
+  await page.evaluate(() => {
+    const { main } = window.detached
+    const doc = main.ownerDocument
+    const shell = doc.body.appendChild(doc.createElement('section'))
+    shell.style.font = '16px Arial, sans-serif'
+    main.style.fontFamily = ''
+    shell.attachShadow({ mode: 'open' }).append(main)
+  })
+  await settled()
+  assert.equal(await width(), narrow)
+  await page.evaluate(
+    () => (window.detached.main.getRootNode().host.style.fontFamily = 'Subset, Arial, sans-serif'),
+  )
+  await settled()
+  assert.equal(await width(), wide)
+  await page.evaluate(() => document.body.append(window.detached.main))
+  await settled()
+  assert.deepEqual(await counts(), [1, 0])
+  assert.equal(await width(), narrow)
+  await page.evaluate(() => window.detached.stop())
   assert.deepEqual(await counts(), [0, 0])
 }

@@ -1,4 +1,4 @@
-import { effectScope, nextTick, ref, shallowRef } from 'vue'
+import { effectScope, nextTick, ref, shallowRef, watch } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { observeText } from '../../components/ellipsis/measure'
 import { useAutosize } from '../../components/textarea/autosize'
@@ -48,7 +48,31 @@ it('isolates errors without silencing subsequent font subscribers', () => {
   stopNext()
 })
 
-it('shares and releases the temporary observer for pre-mounted trees', () => {
+it('shares first-layout observation until the last detached target is disposed', () => {
+  const create = vi.fn<() => void>()
+  const observe = vi.fn<() => void>()
+  const unobserve = vi.fn<() => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor() {
+        create()
+      }
+      observe = observe
+      unobserve = unobserve
+    },
+  )
+  const stops = Array.from({ length: 100 }, () =>
+    watchFontHost(document.createElement('div'), () => undefined),
+  )
+  expect(create).toHaveBeenCalledOnce()
+  expect(observe).toHaveBeenCalledTimes(100)
+  stops.forEach((stop) => stop())
+  expect(unobserve).toHaveBeenCalledTimes(100)
+})
+
+it('shares and releases the fallback observer without ResizeObserver', () => {
+  vi.stubGlobal('ResizeObserver', undefined)
   const observe = vi.spyOn(MutationObserver.prototype, 'observe')
   const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
   const stops = Array.from({ length: 100 }, () =>
@@ -86,6 +110,41 @@ it.each(['disconnect', 'connect'])(
     expect(release).toHaveBeenCalledTimes(phase === 'connect' ? 1 : 0)
   },
 )
+
+it('keeps the replacement Canvas measurement when a synchronous watcher switches targets during adoption', async () => {
+  vi.stubGlobal('ResizeObserver', undefined)
+  let created = 0
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+    const width = ++created
+    return { measureText: () => ({ width }) } as unknown as CanvasRenderingContext2D
+  })
+  const first = document.createElement('div')
+  const replacement = document.createElement('div')
+  document.body.append(first, replacement)
+  const target = shallowRef(first)
+  const scope = effectScope()
+  const width = scope.run(() => useTextMeasure(target))!
+  expect(width.value?.('x')).toBe(1)
+  const stop = watch(
+    width,
+    (fn) => {
+      if (fn?.('x') === 2) target.value = replacement
+    },
+    { flush: 'sync' },
+  )
+  const other = document.implementation.createHTMLDocument()
+  Object.defineProperty(other, 'defaultView', { value: window })
+  Object.defineProperty(first, 'ownerDocument', { value: other })
+  first.remove()
+  await vi.waitFor(() => expect(target.value).toBe(replacement))
+  expect(width.value?.('x')).toBe(3)
+  expect(first.childElementCount).toBe(0)
+  expect(replacement.childElementCount).toBe(1)
+  stop()
+  scope.stop()
+  expect(width.value).toBeUndefined()
+  replacement.remove()
+})
 
 it('observes each shared ancestor once and releases it with the last host', () => {
   const host = document.createElement('div')

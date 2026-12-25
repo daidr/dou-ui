@@ -63,6 +63,7 @@ export function useTextMeasure(
           box.append(probe)
           el.append(box)
           let previous = ''
+          let published: ((text: string) => number) | undefined
           const update = (force = false) => {
             const font = doc.defaultView?.getComputedStyle(probe)
             if (!font) return
@@ -74,7 +75,8 @@ export function useTextMeasure(
             previous = key
             context.font = shorthand
             context.letterSpacing = spacing
-            measure.value = (text) => context.measureText(text).width
+            published = (text) => context.measureText(text).width
+            measure.value = published
           }
           let observe = observers.get(doc)
           if (!observe) observers.set(doc, (observe = createObserver(doc)))
@@ -85,7 +87,8 @@ export function useTextMeasure(
             stop() {
               stop()
               box.remove()
-              measure.value = undefined
+              // Publishing above can synchronously switch the target again.
+              if (measure.value === published) measure.value = undefined
             },
           }
         }),

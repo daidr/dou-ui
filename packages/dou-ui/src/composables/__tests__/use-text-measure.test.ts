@@ -29,6 +29,7 @@ it('shares font and resize notifications across styles and removes detached prob
       }) as unknown as CanvasRenderingContext2D,
   )
   const host = document.createElement('div')
+  document.body.append(host)
   const target = shallowRef<HTMLElement>()
   const scope = effectScope()
   const [normal, bold] = scope.run(
@@ -46,7 +47,7 @@ it('shares font and resize notifications across styles and removes detached prob
   expect(bold.value?.('123')).toBe(24)
   fonts.dispatchEvent(new Event('loadingdone'))
   expect(normal.value).not.toBe(first)
-  target.value = document.createElement('div')
+  target.value = document.body.appendChild(document.createElement('div'))
   await nextTick()
   expect(host.childElementCount).toBe(0)
   scope.stop()
@@ -54,4 +55,6 @@ it('shares font and resize notifications across styles and removes detached prob
   expect(remove).toHaveBeenCalledTimes(1)
   expect(normal.value).toBeUndefined()
   expect(target.value.childElementCount).toBe(0)
+  target.value.remove()
+  host.remove()
 })

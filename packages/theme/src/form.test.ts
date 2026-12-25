@@ -40,8 +40,13 @@ describe('form.css', () => {
     expect(block).toMatch(
       /padding-block-start:\s*calc\(\(var\(--dou-form-item-control-height\) - 1cap\) \/ 2\)/,
     )
-    expect(declarations('.dou-form--horizontal.is-fixed-label .dou-form-item__label')).toMatch(
+  })
+
+  it('wraps automatic and fixed horizontal labels but keeps inline labels on one line', () => {
+    expect(declarations('.dou-form')).toMatch(/--dou-form-label-width:\s*fit-content\(40%\)/)
+    expect(declarations('.dou-form--horizontal .dou-form-item__label')).toMatch(
       /white-space:\s*normal/,
     )
+    expect(declarations('.dou-form--inline .dou-form-item__label')).toMatch(/white-space:\s*nowrap/)
   })
 })

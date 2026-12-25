@@ -170,6 +170,15 @@
     grid-column: 1 / -1;
   }
 
+  /* Both automatic and fixed label columns must wrap, even in a nowrap host. */
+  .dou-form--horizontal .dou-form-item__label {
+    white-space: normal;
+  }
+
+  .dou-form--inline .dou-form-item__label {
+    white-space: nowrap;
+  }
+
   .dou-form--horizontal .dou-form-item {
     display: grid;
     grid-column: 1 / -1;
@@ -195,9 +204,5 @@
     flex-direction: row;
     align-items: flex-start;
     gap: var(--dou-space-md);
-
-    & .dou-form-item__label {
-      white-space: nowrap;
-    }
   }
 }

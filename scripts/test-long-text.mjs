@@ -70,6 +70,15 @@ try {
         assert.equal(fields[0], fields[1], 'shared label column')
         assert.ok(fields[0] < width / 2, 'reserve room for the input')
         assert.equal(fields[2], 16 + 90 + 16, 'explicit label width')
+        const fixed = page.locator('.dou-form--horizontal.is-fixed-label')
+        assert.match(
+          await fixed.evaluate((el) => getComputedStyle(el).gridTemplateColumns),
+          /^110px /,
+        )
+        const whitespace = await page
+          .locator('.dou-form .dou-form-item__label')
+          .evaluateAll((labels) => labels.map((el) => getComputedStyle(el).whiteSpace))
+        assert.deepEqual(whitespace, ['normal', 'normal', 'normal', 'normal', 'nowrap'])
       }
     }
     await page.setViewportSize({ width: 720, height: 800 })

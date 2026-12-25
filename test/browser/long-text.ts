@@ -63,6 +63,10 @@ createApp({
         h(DouResult, { title: file, description: error }, { default: action, extra: () => file }),
         h(DouFormItem, { label: name, error }, input),
         h(DouFormItem, { label: '文件名', help: file }, input),
+        h(DouForm, { layout: 'horizontal', labelWidth: 110, style: { whiteSpace: 'nowrap' } }, () =>
+          h(DouFormItem, { label: name, required: true }, input),
+        ),
+        h(DouForm, { layout: 'inline' }, () => h(DouFormItem, { label: '文件名' }, input)),
       ]
     const title = params.has('long') ? file.repeat(12) : file
     if (scene === 'confirm' || scene === 'alert' || scene === 'prompt') {

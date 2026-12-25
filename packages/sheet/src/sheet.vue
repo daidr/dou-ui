@@ -446,6 +446,12 @@ function lookStyle(name: string | undefined, look: SheetLook) {
   }
   return compiled
 }
+/** The same effective style for rendering, editing and fitting the row or column. */
+function effectiveStyle(name: string | undefined, look?: SheetLook) {
+  if (look) return lookStyle(name, look)
+  return name ? styleCache.value.get(name) : undefined
+}
+
 /** The CSS that draws a look's bar. */
 const barCss = (bar: NonNullable<SheetLook['bar']>) =>
   `--dou-sheet-bar-from:${(bar.from * 100).toFixed(2)}%;--dou-sheet-bar-to:${(bar.to * 100).toFixed(2)}%;--dou-sheet-bar-color:${bar.color};`
@@ -1271,11 +1277,7 @@ function cellView(
       ? (value as string)
       : (typed?.definition.format?.(value, typed.setup) ??
         formatValue(value, cell?.format, lang.value))
-    const style = look
-      ? lookStyle(cell?.style, look)
-      : cell?.style
-        ? styleCache.value.get(cell.style)
-        : undefined
+    const style = effectiveStyle(cell?.style, look)
     if (style) {
       if (style.cls) cls += ` ${style.cls}`
       css += style.css
@@ -1922,7 +1924,8 @@ function beginEdit(mode: 'enter' | 'edit', text?: string) {
     ? editText.value.length
     : (owner?.selectionStart ?? el.selectionStart)
   pointing.value = null
-  fitEditor()
+  // The new cell's width must be applied before measuring its wrapped lines.
+  editorSize.value = { width: 0, height: 0 }
   return true
 }
 
@@ -2165,13 +2168,16 @@ function editActive() {
   beginEdit('edit', editTextAt(row, col))
 }
 
-watch(
-  numberWidths,
-  () => {
-    if (editing.value) fitEditor()
-  },
-  { flush: 'post' },
-)
+const editorStyle = computed(() => {
+  const e = editing.value
+  if (!e) return undefined
+  const name = cellOf(sheet.value.cells[e.row]?.[e.col])?.style
+  return effectiveStyle(name, looks.value.lookAt(e.row, e.col))
+})
+const editorClass = computed(() => editorStyle.value?.cls ?? '')
+
+// Opening the editor also changes its weight, slant and wrapping classes.
+watch([editing, editorStyle, numberWidths], fitEditor, { flush: 'post' })
 
 /** Grows the editor to fit its text, up to the edge of the view. */
 function fitEditor() {
@@ -2181,12 +2187,11 @@ function fitEditor() {
   const rect = cellRect(e)
   const maxWidth = Math.max(rect.width, viewWidth.value - rect.x)
   const maxHeight = Math.max(rect.height, viewHeight.value - rect.y)
-  const line = sheet.value.cells[e.row]?.[e.col]
-  const style = cellOf(line)?.style
-  if (style && doc.value.styles?.[style]?.wrap) {
+  if (editorStyle.value?.wrap) {
+    const previous = el.style.height
     el.style.height = '0px'
     const height = Math.min(maxHeight, Math.max(rect.height, el.scrollHeight))
-    el.style.height = ''
+    el.style.height = previous
     editorSize.value = { width: rect.width, height }
     return
   }
@@ -2217,14 +2222,6 @@ const inputStyle = computed(() => {
   const { width, height } = editorSize.value
   // over the active cell's ring, which covers the grid lines around it
   return `left:${rect.x - 1}px;top:${rect.y - 1}px;width:${Math.max(width, rect.width) + 1}px;height:${Math.max(height, rect.height) + 1}px`
-})
-
-const editorClass = computed(() => {
-  const e = editing.value
-  if (!e) return ''
-  const line = sheet.value.cells[e.row]?.[e.col]
-  const name = cellOf(line)?.style
-  return name ? (styleCache.value.get(name)?.cls ?? '') : ''
 })
 
 function onInput() {
@@ -4014,8 +4011,8 @@ function fitSize(axis: SheetAxisName, index: number): number | undefined {
       const input = line?.[index]
       if (isBlank(input)) continue
       const cell = cellOf(input)
-      const style = cell?.style ? doc.value.styles?.[cell.style] : undefined
-      const measure = faces[faceOf(style)]!.value
+      const style = effectiveStyle(cell?.style, looks.value.lookAt(row, index))
+      const measure = faces[style?.face ?? 0]!.value
       if (!measure) return undefined
       const value = shownValue(valueOf(input), resultAt, row, index)
       const text = formatValue(value, cell?.format, lang.value)
@@ -4032,8 +4029,11 @@ function fitSize(axis: SheetAxisName, index: number): number | undefined {
   root.value.appendChild(probe)
   line.forEach((input, col) => {
     const cell = cellOf(input)
-    if (isBlank(input) || !cell?.style || !doc.value.styles?.[cell.style]?.wrap) return
-    probe.style.width = `${cols.value.size(col) - 16}px`
+    if (!cell || isBlank(input)) return
+    const style = effectiveStyle(cell.style, looks.value.lookAt(index, col))
+    if (!style?.wrap) return
+    probe.className = `dou-sheet__probe ${style.cls}`
+    probe.style.width = `${cols.value.size(col) - 17}px`
     const value = shownValue(cell.value ?? null, resultAt, index, col)
     probe.textContent = formatValue(value, cell.format, lang.value)
     tallest = Math.max(tallest, probe.offsetHeight + 9)

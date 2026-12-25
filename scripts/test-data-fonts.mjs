@@ -103,6 +103,53 @@ try {
   assert.notDeepEqual(late.columns, fallback.columns)
   assert.deepEqual(await layout(null, 'Arial, sans-serif'), fallback)
   assert.deepEqual(await layout(null, 'Late'), late)
+  const options = { size: '18px', cached: '', family: 'Arial, sans-serif' }
+  await open(options)
+  const original = await layout()
+  const family = 'Cached, Arial, sans-serif'
+  const switched = await layout(null, family)
+  assert.deepEqual(await layout(null, options.family), original)
+  await open({ ...options, family })
+  assert.deepEqual(switched, await layout(), 'preloaded font with unchanged sample width')
+  assert.equal(switched.outside.length, original.outside.length - 2)
+  assert.notDeepEqual(switched.columns, original.columns)
+  assert.deepEqual(switched.numbers, ['1AAAAAA'])
+
+  await open({ size: '18px', details: '', family: 'system-ui' })
+  await page.locator('#sheet[data-later]').waitFor()
+  const exported = await page.locator('#sheet').evaluate((el) => ({ ...el.dataset }))
+  assert.match(exported.later, /^1(\.\d+)?E\+10$/)
+  assert.equal(exported.first, exported.later, 'synchronous export in parent onMounted')
+  for (const col of [0, 1]) {
+    const head = page.locator('.dou-sheet__col-head').nth(col)
+    const rect = await head.boundingBox()
+    await page.mouse.dblclick(rect.x + rect.width - 2, rect.y + rect.height / 2)
+    const fitted = await layout()
+    assert.equal(fitted.numbers[col], '12345678901', 'auto-fit honors conditional bold')
+  }
+  for (const col of [2, 3]) {
+    await page.locator('.dou-sheet__cell').nth(col).click()
+    await page.keyboard.press('F2')
+    const editor = page.locator('textarea.dou-sheet__input.is-open')
+    const firstBox = await editor.boundingBox()
+    if (col === 3) {
+      assert.ok(firstBox.height > 33)
+      assert.equal(
+        await page
+          .locator('.dou-sheet__cell.is-active .dou-sheet__text')
+          .evaluate((el) => getComputedStyle(el).opacity),
+        '0',
+      )
+    }
+    await layout('13px')
+    await layout('18px')
+    assert.deepEqual(
+      await editor.boundingBox(),
+      firstBox,
+      'editor opens with its final font and wrap',
+    )
+    await page.keyboard.press('Escape')
+  }
   assert.deepEqual(errors, [])
   process.stdout.write('PASS Sheet, Gantt, Scheduler and Dashboard font changes\n')
 } finally {

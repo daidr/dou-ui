@@ -145,7 +145,7 @@ const measure = useTextMeasure(el, { fontSize: 'var(--dou-font-size-sm)' })
 const width = computed(() => measure.value?.(title.value))
 ```
 
-`target` 是允许放入隐藏测量节点的容器元素、它的 `ref` 或返回它的函数。默认继承容器字体，可以指定 `fontSize`、`fontWeight` 和 `fontStyle`。字体样本尺寸变化或网页字体加载完成时，测量函数会更新。在 `computed` 中读取 `measure.value`，不要把函数单独缓存。多个同样式的标题可以共用一次调用。
+`target` 是允许放入隐藏测量节点的容器元素、它的 `ref` 或返回它的函数。默认继承容器字体，可以指定 `fontSize`、`fontWeight` 和 `fontStyle`。通过容器或祖先元素的样式、类名或主题属性切换字体时，即使样本文字等宽，也会根据计算后的字体更新测量函数。字体样本尺寸变化或网页字体加载完成时也会更新。在 `computed` 中读取 `measure.value`，不要把函数单独缓存。多个同样式的标题可以共用一次调用。
 
 ## useIntersection
 

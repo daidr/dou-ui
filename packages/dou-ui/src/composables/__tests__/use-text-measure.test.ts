@@ -36,6 +36,7 @@ it('shares font and resize notifications across styles and removes detached prob
   )!
   expect(normal.value).toBeUndefined()
   target.value = host
+  expect(normal.value?.('123')).toBe(24)
   await nextTick()
   expect(listen).toHaveBeenCalledTimes(1)
   expect(observe).toHaveBeenCalledTimes(2)

@@ -6,6 +6,8 @@ const observers = new WeakMap<Document, ReturnType<typeof createObserver>>()
 
 function createObserver(doc: Document) {
   const probes = new Map<Element, () => void>()
+  const hosts = new Map<HTMLElement, { changes: MutationObserver; checks: Set<() => void> }>()
+  const Mutation = doc.defaultView?.MutationObserver
   const Resize = doc.defaultView?.ResizeObserver
   const observer =
     Resize &&
@@ -15,12 +17,29 @@ function createObserver(doc: Document) {
   // A unicode-range face can load without changing the sample's width.
   const refresh = () => probes.forEach((update) => update())
   doc.fonts?.addEventListener('loadingdone', refresh)
-  return (probe: HTMLElement, update: () => void) => {
-    probes.set(probe, update)
-    // The initial notification runs after all styles and probes are in place.
-    if (observer) observer.observe(probe)
-    else update()
+  return (host: HTMLElement, probe: HTMLElement, update: (force?: boolean) => void) => {
+    // A cached font covering only some characters can leave the probe unchanged.
+    // Watch attributes on the inheritance chain, never a grid's subtree.
+    let group = hosts.get(host)
+    if (!group && Mutation) {
+      const checks = new Set<() => void>()
+      const changes = new Mutation(() => checks.forEach((check) => check()))
+      for (let el: HTMLElement | null = host; el; el = el.parentElement)
+        changes.observe(el, { attributes: true })
+      group = { changes, checks }
+      hosts.set(host, group)
+    }
+    group?.checks.add(update)
+    probes.set(probe, () => update(true))
+    observer?.observe(probe)
+    // Parent onMounted callbacks can export a sheet before the first resize.
+    update()
     return () => {
+      group?.checks.delete(update)
+      if (group && !group.checks.size) {
+        group.changes.disconnect()
+        hosts.delete(host)
+      }
       observer?.unobserve(probe)
       probes.delete(probe)
       if (!probes.size) {
@@ -60,24 +79,30 @@ export function useTextMeasure(
       probe.textContent = '0123456789.-+EeWi发布'
       box.append(probe)
       el.append(box)
-      const update = () => {
+      let previous = ''
+      const update = (force = false) => {
         const font = doc.defaultView?.getComputedStyle(probe)
         if (!font) return
         // `font` can be empty with e.g. font-variant-numeric: tabular-nums.
-        context.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
-        context.letterSpacing = font.letterSpacing === 'normal' ? '0px' : font.letterSpacing
+        const shorthand = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
+        const spacing = font.letterSpacing === 'normal' ? '0px' : font.letterSpacing
+        const key = `${shorthand} ${spacing}`
+        if (!force && previous === key) return
+        previous = key
+        context.font = shorthand
+        context.letterSpacing = spacing
         measure.value = (text) => context.measureText(text).width
       }
       let observe = observers.get(doc)
       if (!observe) observers.set(doc, (observe = createObserver(doc)))
-      const stop = observe(probe, update)
+      const stop = observe(el, probe, update)
       cleanup(() => {
         stop()
         box.remove()
         measure.value = undefined
       })
     },
-    { immediate: true, flush: 'post' },
+    { immediate: true, flush: 'sync' },
   )
   return measure
 }

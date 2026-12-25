@@ -511,6 +511,12 @@
     text-box: trim-both cap alphabetic;
   }
 
+  /* The editor and grid can wrap at different line heights. Do not leave a
+   * second copy of the last lines visible below the open editor. */
+  .dou-sheet.is-editing .dou-sheet__cell.is-active.is-wrap .dou-sheet__text {
+    opacity: 0;
+  }
+
   /* cell types --------------------------------------------------------------- */
 
   /* a check box cell: the box of a checkbox, small enough for a row */
@@ -1372,6 +1378,12 @@
 
   /* measures wrapped text when fitting a row */
   .dou-sheet__probe {
+    &.is-bold {
+      font-weight: var(--dou-font-weight-bold);
+    }
+    &.is-italic {
+      font-style: italic;
+    }
     position: absolute;
     visibility: hidden;
     white-space: pre-wrap;

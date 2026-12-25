@@ -1,5 +1,5 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouEllipsis } from '../../../index'
 
@@ -38,6 +38,23 @@ describe('DouEllipsis', () => {
     expect(wrapper.get('.dou-ellipsis').classes()).toContain('is-expanded')
     expect(wrapper.get('.dou-ellipsis__toggle').text()).toBe('收起')
     expect(wrapper.emitted('update:expanded')).toEqual([[true]])
+  })
+
+  it('tracks current slot text without the toggle or duplicate selectable content', async () => {
+    fakeText(100)
+    const text = ref('Политика')
+    const wrapper = mount(DouEllipsis, {
+      props: { lines: 2, expandable: true },
+      slots: { default: () => h('em', text.value) },
+    })
+    await nextTick()
+    const probe = wrapper.get('.dou-ellipsis__probe')
+    expect(probe.attributes('aria-hidden')).toBe('true')
+    expect(probe.get('span').attributes('data-text')).toBe(text.value)
+    text.value = 'Политика конфиденциальности'
+    await nextTick()
+    expect(probe.get('span').attributes('data-text')).toBe(text.value)
+    expect(wrapper.text()).toBe(`展开${text.value}`)
   })
 
   it('has no toggle when the text fits', async () => {

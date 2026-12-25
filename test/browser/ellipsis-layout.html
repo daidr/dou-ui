@@ -28,6 +28,21 @@
       width: 328px;
       font: 14px/22px monospace;
     }
+    #styled {
+      width: 132px;
+      font:
+        16px/26px Consolas,
+        Narrow,
+        Arial,
+        sans-serif;
+    }
+    #subset {
+      width: 160px;
+      font:
+        16px/26px Cyrillic,
+        Arial,
+        sans-serif;
+    }
   </style>
   <body data-dou-theme="light">
     <div id="app"></div>
@@ -37,6 +52,8 @@
       import 'dou-ui/style.css'
 
       const text = 'i'.repeat(38)
+      const policy = () => 'Политика конфиденциальности'
+      const label = () => h('strong', 'DouUI component library')
       const mounted = ref(false)
       const release = () => h(DouEllipsis, { expandable: true }, () => 'W'.repeat(9))
       createApp({
@@ -56,6 +73,16 @@
             'Mount with cached font',
           ),
           mounted.value && h('div', { id: 'early' }, [h(DouEllipsis, { lines: 2 }, () => text)]),
+          mounted.value &&
+            h('div', { id: 'styled' }, [
+              h(DouEllipsis, { expandable: true, lines: 2 }, label),
+              h(DouEllipsis, { tooltip: true, lines: 2 }, label),
+            ]),
+          mounted.value &&
+            h('div', { id: 'subset' }, [
+              h(DouEllipsis, { expandable: true, lines: 2 }, policy),
+              h(DouEllipsis, { tooltip: true, lines: 2 }, policy),
+            ]),
         ],
       }).mount('#app')
     </script>

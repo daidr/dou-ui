@@ -14,6 +14,7 @@
   }
 
   .dou-ellipsis__text {
+    position: relative;
     display: -webkit-box;
     min-width: 0;
     overflow: hidden;
@@ -23,22 +24,31 @@
     overflow-wrap: anywhere;
   }
 
-  /* A cached font swap can change line breaks without a font load event.
+  /* Lay out the actual characters at the same width without the clamp.
      Keep the sample out of textContent, selection and scrollable overflow. */
   .dou-ellipsis__probe {
     position: absolute;
-    width: 0;
+    inset: 0;
     height: 0;
     overflow: hidden;
     visibility: hidden;
 
-    > span {
+    > span:first-child {
       display: block;
-      width: max-content;
+      width: auto;
 
       &::before {
-        content: 'iW0中';
+        content: attr(data-text);
       }
+    }
+  }
+
+  .dou-ellipsis__metrics {
+    display: block;
+    width: max-content;
+
+    &::before {
+      content: 'iW0中';
     }
   }
 

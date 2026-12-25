@@ -28,7 +28,7 @@
 
 ## 截断
 
-`truncate` 为 `true` 时单行省略，为数字时限制为多行。
+`truncate` 为 `true` 或 `1` 时单行省略。设为大于 `1` 的整数时，连续的文件名、版本号等长文本也可以换行，超过指定行数才会省略。需要展开或悬停查看全文时，请使用 [Ellipsis](./ellipsis)。
 
 <DocDemo src="text/ellipsis" column />
 

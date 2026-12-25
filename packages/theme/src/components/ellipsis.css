@@ -23,10 +23,46 @@
     overflow-wrap: anywhere;
   }
 
-  .dou-ellipsis.is-expanded .dou-ellipsis__text {
+  /* A cached font swap can change line breaks without a font load event.
+     Keep the sample out of textContent, selection and scrollable overflow. */
+  .dou-ellipsis__probe {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+
+    > span {
+      display: block;
+      width: max-content;
+
+      &::before {
+        content: 'iW0中';
+      }
+    }
+  }
+
+  .dou-ellipsis.is-expanded {
+    min-height: var(--dou-ellipsis-measured-height, auto);
+  }
+
+  .dou-ellipsis__text[data-measuring] {
+    align-self: flex-start;
+  }
+
+  .dou-ellipsis.is-expanded .dou-ellipsis__text:not([data-measuring]) {
     display: block;
     -webkit-line-clamp: unset;
     line-clamp: none;
+  }
+
+  /* Measure the collapsed slot at full width, without hiding or detaching
+     the focused button. Restore its float before the browser paints. */
+  .dou-ellipsis__text[data-measuring] > .dou-ellipsis__toggle {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
   }
 
   .dou-ellipsis.is-expandable .dou-ellipsis__text::before {

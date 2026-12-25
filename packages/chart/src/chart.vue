@@ -24,6 +24,7 @@ import {
   type VNodeChild,
 } from 'vue'
 import { createColorResolver, observeTheme } from './core/colors'
+import { createTextMeasurer } from './core/measure'
 import { extent, read, rowOf, type ChartAccessor, type ChartRow } from './core/data'
 import { allX, angleAt, nearestPoint, nearestX, neighborGap, rowAt, sortedOrder } from './core/hit'
 import { joinGroup, tellGroup, type SharedX } from './core/sync'
@@ -231,7 +232,7 @@ const resolveColor = createColorResolver(() => rootRef.value)
 
 function readTheme() {
   resolveColor.clear()
-  measured.clear()
+  clearWidths()
   themeVersion.value++
 }
 
@@ -273,11 +274,10 @@ const colors = computed<ChartColors>(() => {
 /* text width, for laying out tick labels */
 
 // measured in the page, with the labels' own styles: a canvas can pick other fallback fonts
-const measured = new Map<string, number>()
+const { measure, fitText, clear: clearWidths } = createTextMeasurer(readWidth)
 let measurer: HTMLElement | null = null
-function measure(text: string): number {
-  let width = measured.get(text)
-  if (width !== undefined) return width
+function readWidth(text: string): number {
+  let width = 0
   const root = rootRef.value
   if (root && typeof document !== 'undefined') {
     if (!measurer || measurer.parentNode !== root) {
@@ -292,10 +292,8 @@ function measure(text: string): number {
   }
   if (!width) {
     // not in a page (tests, the server): a fair guess, wide for CJK
-    width = 0
     for (const char of text) width += char.charCodeAt(0) > 0x2e80 ? 12 : 7
   }
-  measured.set(text, width)
   return width
 }
 
@@ -1511,6 +1509,7 @@ const sideOf = (slice: { start: number; end: number }) =>
 
 /** The widest label outside the pie on each side, at most a share of the chart's width. */
 const pieSideWidths = computed(() => {
+  void themeVersion.value
   const widths = { left: 0, right: 0 }
   const cap = size.width.value * PIE_LABEL_SHARE
   slices.value.forEach((slice, k) => {
@@ -1657,9 +1656,7 @@ const pieLabels = computed(() => {
       const long = measure(text) > widest + 0.5
       // longer than there is room for: the name is cut short, so the share still shows
       const fitted =
-        long && parts.text === undefined
-          ? `${fitText(parts.name, widest - measure(` ${parts.share}`))} ${parts.share}`
-          : text
+        long && parts.text === undefined ? fitText(parts.name, widest, parts.share) : text
       const cut = long && fitted === text
       out.labels.push({
         key: `slice:${list[item.k]!.index}`,
@@ -4607,15 +4604,6 @@ function svgText(text: string, x: number, top: number, style: TextStyle): string
   return `<text${attributes}>${escapeXml(text)}</text>`
 }
 
-/** `text` cut short with an ellipsis to fit `width`, as a clipped tick label shows. */
-function fitText(text: string, width: number): string {
-  if (measure(text) <= width) return text
-  const chars = [...text]
-  let end = chars.length
-  while (end > 0 && measure(`${chars.slice(0, end).join('')}…`) > width) end--
-  return `${chars.slice(0, end).join('')}…`
-}
-
 /** A legend entry's swatch, as the page draws it. */
 function swatch(kind: string, dashed: boolean, left: number, top: number, color: string): string {
   const fill = paintAttribute('fill', color)
@@ -4765,12 +4753,17 @@ function drawSvg(
   const texts: string[] = []
   if (l && empty.value) {
     // what the page shows instead: the empty message
-    const text =
-      root?.querySelector(`.${ns.e('empty')}`)?.textContent?.trim() || messages.value.empty
+    const message = root?.querySelector(`.${ns.e('empty')}`)
+    const text = message?.textContent?.trim() || messages.value.empty
+    // Custom properties retain rem, calc(), etc. Only the message has a resolved size.
+    const fontSize =
+      message && style
+        ? getComputedStyle(message).fontSize
+        : style?.getPropertyValue('--dou-font-size-sm').trim()
     texts.push(
       svgText(text, width / 2, height / 2 - 8, {
         color: color('var(--dou-color-text-tertiary)'),
-        size: Number.parseFloat(style?.getPropertyValue('--dou-font-size-sm') ?? '') || 12,
+        size: fontSize && /^\d+(?:\.\d+)?px$/i.test(fontSize) ? Number.parseFloat(fontSize) : 12,
         anchor: 'middle',
       }),
     )

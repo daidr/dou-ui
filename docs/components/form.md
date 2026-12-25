@@ -94,7 +94,7 @@ schema 自己决定空值是否合法，必填标记则无法从 schema 推断�
 
 ### 水平
 
-`layout="horizontal"` 时标签在左侧排成一列。表单是一个网格，所有表单项共享它的列，所以**标签列会自动取最长标签的宽度**，不需要猜一个固定的 `labelWidth`。没有标签的表单项（例如按钮行）自动与控件列对齐。
+`layout="horizontal"` 时标签在左侧排成一列。各表单项共享网格列，**标签列默认取最长标签的宽度，最多占表单宽度的 40%**。更长的标签会换行，为右侧控件保留空间。没有标签的表单项（例如按钮行）自动与控件列对齐。帮助和错误信息中的连续标识符也能在控件下方换行。
 
 <DocDemo src="form/horizontal" column style="max-width: 520px" />
 
@@ -166,7 +166,7 @@ const readonly = useFormReadonly(() => props.readonly)
 | `schema`        | 检查整个 `model` 的 Standard Schema    | `StandardSchemaV1`                       | —            |
 | `layout`        | 布局                                   | `'vertical' \| 'horizontal' \| 'inline'` | `'vertical'` |
 | `labelAlign`    | 水平布局中标签的对齐                   | `'start' \| 'end'`                       | `'start'`    |
-| `labelWidth`    | 水平布局中标签列的宽度，默认取最长标签 | `string \| number`                       | —            |
+| `labelWidth`    | 水平布局的标签列宽，自动时最多占到 40% | `string \| number`                       | —            |
 | `size`          | 内部控件的尺寸                         | `'sm' \| 'md' \| 'lg'`                   | —            |
 | `disabled`      | 禁用内部所有控件                       | `boolean`                                | `false`      |
 | `readonly`      | 内部所有输入类控件只读                 | `boolean`                                | `false`      |

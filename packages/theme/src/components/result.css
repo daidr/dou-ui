@@ -53,6 +53,8 @@
   }
 
   .dou-result__title {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     color: var(--dou-color-text);
     font-size: var(--dou-font-size-lg);
     font-weight: var(--dou-font-weight-bold);
@@ -60,7 +62,8 @@
   }
 
   .dou-result__description {
-    max-width: 40em;
+    max-width: min(100%, 40em);
+    overflow-wrap: anywhere;
     margin-top: 6px;
     color: var(--dou-color-text-tertiary);
     /* centered lines read badly with one character left on the last */
@@ -79,6 +82,7 @@
     box-sizing: border-box;
     width: 100%;
     max-width: 560px;
+    overflow-wrap: anywhere;
     padding: 16px 20px;
     margin-top: 28px;
     border: 1px solid var(--dou-color-border-subtle);

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>长文本布局回归</title>
+  <style>
+    body {
+      margin: 0;
+      background: var(--dou-color-bg-surface);
+      font-family: var(--dou-font-family);
+    }
+    #app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+      padding: 16px;
+    }
+  </style>
+  <div id="app"></div>
+  <script type="module" src="./long-text.ts"></script>
+</html>

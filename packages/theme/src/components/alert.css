@@ -99,6 +99,7 @@
   .dou-alert__content {
     flex: 1 1 var(--dou-alert-text-min, 16em);
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-alert__title {

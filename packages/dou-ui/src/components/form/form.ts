@@ -93,7 +93,7 @@ export interface FormProps {
   schema?: FormSchema
   layout?: FormLayout
   labelAlign?: FormLabelAlign
-  /** Width of the label column in the horizontal layout. Defaults to the widest label. */
+  /** Width of the horizontal label column. Defaults to the widest label, up to 40% of the form. */
   labelWidth?: string | number
   /** Size of every control inside, unless a control sets its own. */
   size?: Size

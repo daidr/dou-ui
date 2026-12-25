@@ -55,6 +55,7 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-chat-question__title {
@@ -96,9 +97,8 @@
   }
 
   .dou-chat-question__answer {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-chat-question__options {
@@ -124,6 +124,7 @@
     color: inherit;
     font: inherit;
     text-align: start;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition-property: background-color, border-color;
     transition-duration: var(--dou-motion-duration-fast);

@@ -68,6 +68,7 @@
   .dou-dialog__title {
     flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: anywhere;
     margin: 0;
     padding: 0;
     border: 0;
@@ -160,13 +161,29 @@
       border-radius: 0;
     }
 
+    /* Unlike a regular dialog, the whole panel cannot scroll. Keep the
+       controls in place and leave room for the body even with a long title. */
+    & .dou-dialog__header {
+      box-sizing: border-box;
+      flex: none;
+      max-height: 40%;
+    }
+
+    & .dou-dialog__title {
+      align-self: stretch;
+      overflow: auto;
+    }
+
     & .dou-dialog__body {
-      flex: 1 1 auto;
-      min-height: 0;
+      flex: 1 1 0;
+      box-sizing: border-box;
+      min-height: min(25%, 64px);
       overflow: auto;
     }
 
     & .dou-dialog__footer {
+      /* Wrapped actions must remain reachable on a short viewport. */
+      overflow: auto;
       border-radius: 0;
     }
   }

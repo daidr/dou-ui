@@ -25,7 +25,7 @@ export interface ChatQuestionProps {
   description?: string
   /** The choices offered. */
   options?: ChatQuestionOption[]
-  /** `waiting` asks; the others show how it ended in one quiet line. */
+  /** `waiting` asks; the others show how it ended in the header. */
   status?: ChatQuestionStatus
   /** The `value` of the option chosen, shown once `answered`. */
   answer?: string | number

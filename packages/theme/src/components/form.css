@@ -13,7 +13,8 @@
     --dou-form-gap: var(--dou-space-lg);
     /* space between a label and its field, beside or above it */
     --dou-form-label-gap: 16px;
-    --dou-form-label-width: max-content;
+    /* Size to the longest label, without letting it crowd out the field. */
+    --dou-form-label-width: fit-content(40%);
 
     display: flex;
     flex-direction: column;
@@ -129,6 +130,7 @@
   .dou-form-item__help,
   .dou-form-item__error {
     margin-top: var(--dou-form-item-message-gap);
+    overflow-wrap: anywhere;
     font-size: var(--dou-form-item-message-size);
     line-height: 1.4;
   }
@@ -157,7 +159,6 @@
       box-sizing: border-box;
       min-height: var(--dou-form-item-control-height);
       padding-block-start: calc((var(--dou-form-item-control-height) - 1cap) / 2);
-      white-space: nowrap;
     }
 
     & .dou-form-item__control {
@@ -167,10 +168,6 @@
 
   .dou-form--horizontal > .dou-divider {
     grid-column: 1 / -1;
-  }
-
-  .dou-form--horizontal.is-fixed-label .dou-form-item__label {
-    white-space: normal;
   }
 
   .dou-form--horizontal .dou-form-item {
@@ -186,10 +183,6 @@
     &.is-fixed-label {
       grid-template-columns: var(--dou-form-label-width) minmax(0, 1fr);
       column-gap: var(--dou-form-label-gap);
-
-      & .dou-form-item__label {
-        white-space: normal;
-      }
     }
   }
 
@@ -202,5 +195,9 @@
     flex-direction: row;
     align-items: flex-start;
     gap: var(--dou-space-md);
+
+    & .dou-form-item__label {
+      white-space: nowrap;
+    }
   }
 }

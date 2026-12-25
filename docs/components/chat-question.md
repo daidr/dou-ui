@@ -8,7 +8,7 @@
 
 `title` 是问题，`options` 是选项，每一项有 `value`、`label`，可以加 `description`、`icon` 和 `disabled`。点选一项触发 `select`，参数是这一项的 `value` 和这一项本身。各项的 `value` 不能重复。
 
-组件不会自己改变状态。回答之后，把 `status` 设为 `answered`、`answer` 设为选中的 `value`，卡片会收起为一行，显示选中的那一项。选项文字太长时以省略号截断，鼠标悬停可以看到全文。`answer` 对应的选项不在 `options` 里时，显示“已回答”。
+组件不会自己改变状态。回答之后，把 `status` 设为 `answered`、`answer` 设为选中的 `value`，卡片会收起选项列表，在标题旁显示选中的那一项。选项和已选答案都能换行，文件名末尾的版本号无需悬停就能核对。`answer` 对应的选项不在 `options` 里时，显示“已回答”。
 
 `answer` 属性只用来显示结果，选中时组件不会更新它，所以不能写成 `v-model:answer`。
 

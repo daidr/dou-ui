@@ -4,6 +4,8 @@
 
 ## 基础用法
 
+标题、说明和正文里的长文件名会自动换行，标题旁的 `extra` 插槽仍可放操作按钮。正文插槽中直接放置的 `<pre>` 保留原始行，可横向滚动。
+
 <DocDemo src="card/basic" column style="max-width: 480px" />
 
 ## 阴影与可点击

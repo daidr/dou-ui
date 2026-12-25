@@ -319,6 +319,8 @@ describe('navigation', () => {
   })
 })
 
+const pixelWidth = (s: string) => s.length + (s.match(/[8E+-]/g)?.length ?? 0)
+
 describe('numbers in narrow cells', () => {
   it.each([
     [1.23456789012345, 8, '1.234568'],
@@ -326,8 +328,20 @@ describe('numbers in narrow cells', () => {
     [-1234.5678, 6, '-1235'],
     [1 / 3, 10, '0.33333333'],
     [42, 8, '42'],
+    [-12345678901, 5, '#'],
+    [-12345678901, 6, '-1E+10'],
+    [1.234567e-12, 7, '1.2E-12'],
+    [0.00000000123, 4, '1E-9'],
+    [99.9999, 3, '100'],
   ])('fits %d into %i characters', (value, chars, text) => {
-    expect(fitNumber(value, chars)).toBe(text)
+    expect(fitNumber(value, chars, (s) => s.length)).toBe(text)
+  })
+
+  it('accounts for signs, wide digits and exponent widths, including rounding carry', () => {
+    expect(fitNumber(88888, 8, pixelWidth)).toBe('9E+4')
+    expect(fitNumber(-88888, 7, pixelWidth)).toBe('#')
+    expect(fitNumber(9999999999, 7, pixelWidth)).toBe('1E+10')
+    expect(fitNumber(9999999999, 6, pixelWidth)).toBe('#')
   })
 
   it('lines up dates and times like numbers', () => {

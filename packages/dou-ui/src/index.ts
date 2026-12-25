@@ -22,6 +22,7 @@ export type {
   UseLayerOptions,
   VirtualElement,
 } from './composables'
+export { useTextMeasure } from './composables/use-text-measure'
 export { useElementSize, useIntersection, useResizeObserver } from './composables/use-element-size'
 export type {
   UseElementSizeOptions,

@@ -15,6 +15,7 @@ import {
   matchesHotkey,
   svgToPNG,
   useElementSize,
+  useTextMeasure,
   useLocale,
   type PointerHold,
 } from 'dou-ui'
@@ -484,23 +485,8 @@ const titled = computed(() => new Set(rowTitles.value.map((item) => item.row.tas
 
 // Bars ------------------------------------------------------------------------------
 
-let canvas: CanvasRenderingContext2D | null | undefined
-/** Width of a bar title in px; estimated where text can't be measured. */
-function textWidth(text: string) {
-  // measure only once the chart is in the page and its font is known
-  if (canvas === undefined && root.value) {
-    try {
-      canvas = document.createElement('canvas').getContext('2d')
-      if (canvas) {
-        const style = getComputedStyle(root.value)
-        canvas.font = `${style.getPropertyValue('--dou-font-size-sm').trim() || '13px'} ${style.fontFamily}`
-      }
-    } catch {
-      canvas = null
-    }
-  }
-  return canvas ? canvas.measureText(text).width : text.length * 13
-}
+const measureTitle = useTextMeasure(root, { fontSize: 'var(--dou-font-size-sm)' })
+const textWidth = (text: string) => measureTitle.value?.(text) ?? text.length * 13
 
 interface Bar {
   row: GanttRow

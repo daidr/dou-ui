@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { DouTable } from 'dou-ui'
+import { DouTable, useTextMeasure } from 'dou-ui'
 import type { TableColumn } from 'dou-ui'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useDashboardWidget } from '../widget/context'
 import { tablePropsOf } from './read-props'
 import { fieldsOf, rowsToWorkbook, rowsOf } from './shared'
@@ -21,30 +21,28 @@ const keys = computed(() => {
 })
 const rowKey = (row: Record<string, unknown>) => keys.value.get(row) ?? ''
 const number = new Intl.NumberFormat()
-/** The table's font, read once it is on the page, to measure texts with. */
-const root = ref<{ $el: Element }>()
-const font = ref('')
-onMounted(() => {
-  const cell = root.value?.$el.querySelector('td, th')
-  if (cell) font.value = getComputedStyle(cell).font
+// The table root exists even before a source returns its first row. The
+// header and body use different weights, both with the small table size.
+const root = ref<{ $el: HTMLElement }>()
+const table = () => root.value?.$el
+const bodyWidth = useTextMeasure(table)
+const headerWidth = useTextMeasure(table, {
+  fontSize: 'var(--dou-font-size-sm)',
+  fontWeight: 'var(--dou-font-weight-medium)',
 })
-let context: CanvasRenderingContext2D | null | undefined
-/** How wide a text is in the table's font, or about how wide before it is known. */
-function textWidth(text: string) {
-  context ??=
-    typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
-  if (context && font.value) {
-    context.font = font.value
-    return context.measureText(text).width
-  }
+function estimate(text: string) {
   let width = 0
   for (const char of text) width += char.charCodeAt(0) > 0x2e7f ? 14 : 8.5
   return width
 }
 /** Room for the title and the first rows' texts, with the cell's padding; up to 240px. */
 function minWidthOf(title: string, texts: unknown[]) {
-  let widest = textWidth(title)
-  for (const text of texts) widest = Math.max(widest, textWidth(String(text ?? '')))
+  let widest = (headerWidth.value ?? estimate)(title)
+  const textWidth = bodyWidth.value ?? estimate
+  for (const text of texts) {
+    if (widest + 28 >= 240) return 240
+    widest = Math.max(widest, textWidth(String(text ?? '')))
+  }
   return Math.min(240, Math.ceil(widest) + 28)
 }
 const columns = computed<TableColumn[]>(() => {

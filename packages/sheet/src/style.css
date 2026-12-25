@@ -362,11 +362,16 @@
     &.is-italic {
       font-style: italic;
     }
-    &.is-align-center .dou-sheet__text {
-      text-align: center;
-    }
     &.is-align-right .dou-sheet__text {
       text-align: right;
+    }
+    /* Let the overflow mark use the padding in very narrow columns. */
+    &.is-narrow-number {
+      padding-inline: 0;
+    }
+    &.is-narrow-number .dou-sheet__text,
+    &.is-align-center .dou-sheet__text {
+      text-align: center;
     }
     &.is-valign-top {
       align-items: flex-start;

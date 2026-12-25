@@ -38,6 +38,8 @@
 
 设置 `showCount` 和原生 `maxlength` 后，末尾显示 `已用容量 / 上限`。两者都按 UTF-16 码元计数，一个常用汉字占 1，`😀` 占 2。例如 `maxlength="4"` 时，输入 `😀😀` 就显示 `4 / 4`。粘贴和输入法确认后的长度限制由浏览器执行。
 
+预填邮箱或网址时，计数按浏览器去除首尾 ASCII 空白后的值计算。`type="email" multiple` 会逐项计算，保留地址间的逗号。计数不会改写 `v-model`。
+
 没有上限时（包括忽略 `maxlength` 的 `type="number"`），只显示字数。组合表情 `👩‍💻` 算一个字；不支持 `Intl.Segmenter` 的浏览器退回按 Unicode 码点计数。[表单](./form) 的字符串 `min`、`max` 校验仍按码点计算，`👩‍💻` 算 3 个码点。
 
 <DocDemo src="input/word-count" />

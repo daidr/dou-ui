@@ -14,7 +14,7 @@
 
 <DocDemo src="textarea/autosize" column style="max-width: 420px" />
 
-容器变宽或变窄、字号改变、字体加载完成或折叠面板重新展开时，输入框会根据换行情况调整高度，无需重新输入。支持 `field-sizing: content` 的浏览器会直接排版，其他浏览器可用实例方法 `resizeToContent()` 手动重测。
+容器宽度、字体、字号、行高或内边距变化时，输入框会自动调整高度。折叠面板重新展开后也会重新计算。支持 `field-sizing: content` 的浏览器会直接排版，其他浏览器可用实例方法 `resizeToContent()` 手动重测。
 
 ## 字数统计
 

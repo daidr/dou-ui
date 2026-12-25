@@ -103,7 +103,6 @@
     color: inherit;
     font: inherit;
     font-size: max(var(--dou-font-size-input-min, 0px), 1em);
-    line-height: var(--dou-chat-input-line-height);
     resize: none;
 
     @supports (field-sizing: content) {
@@ -122,6 +121,11 @@
       color: var(--dou-color-text-disabled);
       cursor: not-allowed;
     }
+  }
+
+  .dou-chat-input__native,
+  .dou-chat-input > [data-dou-autosize] {
+    line-height: var(--dou-chat-input-line-height);
   }
 
   .dou-chat-input__footer {

@@ -15,7 +15,7 @@ try {
   await server.listen()
   const url = `http://127.0.0.1:${server.httpServer.address().port}/draft.html`
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
-  for (const fallback of [false, true]) {
+  for (const fallback of [true, false]) {
     const page = await browser.newPage({
       viewport: { width: 860, height: 860 },
       hasTouch: !fallback,
@@ -28,13 +28,15 @@ try {
         CSS.supports = (...args) => args[0] !== 'field-sizing' && supports(...args)
       })
     }
-    await page.goto(url, { timeout: 120000 })
-    await page.locator('input[maxlength]').waitFor()
-    if (fallback)
-      await page.addStyleTag({
-        content: `textarea { field-sizing: fixed !important; }
-          .dou-chat-input__native, .dou-textarea__native { max-height: none !important; }`,
-      })
+    const open = async (query) => {
+      await page.goto(url + query, { timeout: 120000 })
+      await page.locator('input[maxlength]').first().waitFor()
+      if (fallback)
+        await page.addStyleTag({
+          content: `textarea { field-sizing: fixed !important; }
+            .dou-chat-input__native, .dou-textarea__native { max-height: none !important; }`,
+        })
+    }
     const settled = () =>
       page.evaluate(async () => {
         await document.fonts.ready
@@ -47,6 +49,41 @@ try {
     const fields = page.locator('textarea:not([maxlength])')
     const heights = () =>
       fields.evaluateAll((els) => els.map((el) => [el.clientHeight, el.scrollHeight]))
+    await open('?metrics')
+    await page.setViewportSize({ width: 376, height: 480 })
+    await width(328)
+    assert.deepEqual(await heights(), [[74, 74]])
+    const changeMetric = async (key, value) => {
+      await page
+        .locator('.dou-textarea')
+        .evaluate((el, [name, next]) => el.style.setProperty(name, next), [key, value])
+      await settled()
+    }
+    await changeMetric('--dou-textarea-line-height', '32px')
+    if (process.env.SHOT)
+      await page.screenshot({ path: `${process.env.SHOT}-metrics-${fallback}.png`, fullPage: true })
+    assert.deepEqual(await heights(), [[104, 104]])
+    await changeMetric('--dou-textarea-padding-y', '10px')
+    assert.deepEqual(await heights(), [[116, 116]])
+    await changeMetric('--dou-textarea-line-height', '22px')
+    assert.deepEqual(await heights(), [[86, 86]])
+    await changeMetric('--dou-textarea-padding-y', '4px')
+    assert.deepEqual(await heights(), [[74, 74]])
+    const prefilled = page.locator('input')
+    assert.deepEqual(await prefilled.evaluateAll((els) => els.map((el) => el.value)), [
+      'a@b',
+      'a@b,c@d',
+      'https://a.b',
+    ])
+    for (const el of await prefilled.all()) {
+      const [actual, expected] = await el.evaluate((node) => [
+        node.parentElement.querySelector('.dou-input__count').textContent.trim(),
+        `${node.value.length} / ${node.maxLength}`,
+      ])
+      assert.equal(actual, expected)
+    }
+    await page.setViewportSize({ width: 860, height: 860 })
+    await open('')
     const limited = page.locator('[maxlength]')
     for (const el of await limited.all()) {
       await el.focus()

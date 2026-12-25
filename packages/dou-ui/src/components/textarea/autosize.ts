@@ -78,9 +78,10 @@ function observe(el: HTMLTextAreaElement, measure: Measure) {
   el.addEventListener('input', input)
 
   // The textarea can stay the same size when the theme switches to another
-  // already-loaded font. Sample the inherited type inside a clipped box so
-  // it cannot widen a narrow scroller. Never put draft text in the sample.
+  // already-loaded font or changes only the line height. The theme gives the
+  // sample the same line height as the field. Keep it clipped and draft-free.
   const clip = doc.createElement('span')
+  clip.dataset.douAutosize = ''
   clip.ariaHidden = 'true'
   clip.style.cssText = 'position:absolute;overflow:hidden;visibility:hidden;width:0;height:0'
   const sample = doc.createElement('span')
@@ -90,14 +91,22 @@ function observe(el: HTMLTextAreaElement, measure: Measure) {
   clip.append(sample)
   el.after(clip)
   let width: number | undefined
+  let insets: number | undefined
   const observer =
     typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver((entries) => {
           for (const entry of entries) {
             if (entry.target === el) {
-              if (entry.contentRect.width === width) continue
+              // Padding and borders change the available area even when the
+              // width is fixed. A height written by fit changes both boxes by
+              // the same amount and must not schedule another measurement.
+              const outer = entry.borderBoxSize?.[0]
+              const inner = entry.contentBoxSize?.[0]
+              const nextInsets = outer && inner ? outer.blockSize - inner.blockSize : undefined
+              if (entry.contentRect.width === width && insets === nextInsets) continue
               width = entry.contentRect.width
+              insets = nextInsets
             }
             layout.schedule(measure)
           }

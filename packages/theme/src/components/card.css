@@ -103,6 +103,7 @@
     display: block;
     flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-card__title {
@@ -131,6 +132,11 @@
     display: block;
     flex: 1 1 auto;
     padding: var(--dou-card-padding);
+    overflow-wrap: anywhere;
+
+    & > pre {
+      overflow: auto;
+    }
   }
 
   .dou-card__header + .dou-card__body {

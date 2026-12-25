@@ -219,6 +219,8 @@
   .dou-drawer__header {
     display: flex;
     flex-shrink: 0;
+    box-sizing: border-box;
+    max-height: 40%;
     align-items: flex-start;
     gap: 12px;
     padding: var(--dou-drawer-padding) var(--dou-drawer-padding) 0;
@@ -226,7 +228,11 @@
 
   .dou-drawer__title {
     flex: 1 1 auto;
+    /* Only the title scrolls, not the close button beside it. */
+    align-self: stretch;
     min-width: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
     margin: 0;
     padding: 0;
     border: 0;
@@ -238,8 +244,9 @@
   }
 
   .dou-drawer__body {
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-height: min(25%, 64px);
     padding: 12px var(--dou-drawer-padding) var(--dou-drawer-padding);
     overflow: auto;
     overflow-wrap: break-word;
@@ -247,7 +254,8 @@
 
   .dou-drawer__footer {
     display: flex;
-    flex-shrink: 0;
+    /* Wrapped actions must remain reachable at small snap points. */
+    overflow: auto;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;

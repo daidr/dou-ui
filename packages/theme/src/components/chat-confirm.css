@@ -62,6 +62,7 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-chat-confirm__title {
@@ -99,6 +100,12 @@
 
   .dou-chat-confirm__detail {
     padding: 0 12px 12px 38px;
+    overflow-wrap: anywhere;
+
+    /* A preformatted command keeps its lines and scrolls inside the card. */
+    & > pre {
+      overflow: auto;
+    }
 
     .dou-chat-confirm:not(.is-waiting) & {
       display: none;

@@ -1,0 +1,163 @@
+// Text ranges catch painting over a sibling even when the outer card clips overflow.
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const server = await createServer({
+  configFile: `${root}playground/vite.config.ts`,
+  root: `${root}test/browser`,
+  server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } },
+})
+
+async function checkLayout(page, label) {
+  const issues = await page.evaluate(() => {
+    const problems = []
+    const buttons = [...document.querySelectorAll('button')]
+    for (const el of document.querySelectorAll('[class*="dou-"]')) {
+      if (el.closest('pre') || !el.clientWidth) continue
+      if (el.scrollWidth > el.clientWidth + 1) problems.push(`${el.className} overflow`)
+    }
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const range = new Range()
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      if (!node.data.includes('ProductionCustomer') || node.parentElement.closest('pre')) continue
+      const box = node.parentElement.getBoundingClientRect()
+      // Range includes offscreen lines of a scrollable title or body.
+      const clip = node.parentElement
+        .closest('[role="heading"], .dou-dialog__body, .dou-drawer__body')
+        ?.getBoundingClientRect()
+      range.selectNodeContents(node)
+      for (const line of range.getClientRects()) {
+        if (line.left < box.left - 1 || line.right > box.right + 1) problems.push(node.data)
+        const top = clip ? Math.max(line.top, clip.top) : line.top
+        const bottom = clip ? Math.min(line.bottom, clip.bottom) : line.bottom
+        if (top >= bottom) continue
+        for (const button of buttons) {
+          if (button.contains(node)) continue
+          const b = button.getBoundingClientRect()
+          if (line.left < b.right && line.right > b.left && top < b.bottom && bottom > b.top)
+            problems.push(`overlap: ${button.className}`)
+        }
+      }
+    }
+    return problems
+  })
+  assert.deepEqual(issues, [], label)
+}
+
+let browser
+try {
+  await server.listen()
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/long-text.html?scene=`
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
+  const page = await browser.newPage({ hasTouch: true, reducedMotion: 'reduce' })
+  page.setDefaultNavigationTimeout(90000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  for (const scene of ['cards', 'message', 'feedback']) {
+    await page.goto(url + scene)
+    await page.locator('#app > :first-child').waitFor()
+    for (const width of [960, 360, 390, 960]) {
+      await page.setViewportSize({ width, height: 800 })
+      await checkLayout(page, `${scene} ${width}px`)
+      if (scene === 'feedback') {
+        const fields = await page
+          .locator('.dou-form--horizontal .dou-input')
+          .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))
+        assert.equal(fields[0], fields[1], 'shared label column')
+        assert.ok(fields[0] < width / 2, 'reserve room for the input')
+        assert.equal(fields[2], 16 + 90 + 16, 'explicit label width')
+        const fixed = page.locator('.dou-form--horizontal.is-fixed-label')
+        assert.match(
+          await fixed.evaluate((el) => getComputedStyle(el).gridTemplateColumns),
+          /^110px /,
+        )
+        const whitespace = await page
+          .locator('.dou-form .dou-form-item__label')
+          .evaluateAll((labels) => labels.map((el) => getComputedStyle(el).whiteSpace))
+        assert.deepEqual(whitespace, ['normal', 'normal', 'normal', 'normal', 'nowrap'])
+      }
+    }
+    await page.setViewportSize({ width: 720, height: 800 })
+    await page.locator('html').evaluate((el) => {
+      el.dataset.douTheme = 'dark'
+      el.style.zoom = '2'
+    })
+    await checkLayout(page, `${scene} dark, 200%`)
+    if (scene === 'feedback') {
+      await page.locator('#app').evaluate((el) => el.classList.add('dou-prose'))
+      await checkLayout(page, 'feedback inside prose')
+      await page.locator('.dou-alert__close').click()
+      await page.locator('.dou-banner__close').click()
+    } else {
+      assert.ok(
+        await page.locator('pre').evaluate((el, horizontal) => {
+          if (horizontal) el.scrollLeft = el.scrollWidth
+          else el.scrollTop = el.scrollHeight
+          return horizontal ? el.scrollLeft > 0 : el.scrollTop > 0
+        }, scene === 'cards'),
+        'code scrolls locally',
+      )
+      const options = page.locator('.dou-chat-question__option')
+      assert.equal(await options.count(), 2)
+      await options.last().click()
+      if (scene === 'cards') {
+        assert.match(await page.locator('.dou-chat-question__answer').textContent(), /_v2$/)
+        await checkLayout(page, 'selected version')
+      }
+    }
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+
+  for (const scene of [
+    'alert',
+    'confirm',
+    'prompt',
+    'dialog',
+    'drawer',
+    'dialog&long',
+    'drawer&long',
+  ]) {
+    await page.setViewportSize({ width: 360, height: scene.includes('long') ? 240 : 640 })
+    await page.goto(url + scene)
+    const title = page.getByRole('heading')
+    await title.waitFor()
+    await checkLayout(page, scene)
+    await page.setViewportSize({ width: 390, height: 640 })
+    await checkLayout(page, `${scene} 390px`)
+    await page.setViewportSize({ width: 360, height: 240 })
+    if (scene.includes('long')) {
+      if (scene.startsWith('dialog')) await page.locator('.dou-dialog__fullscreen').click()
+      await checkLayout(page, `constrained ${scene}`)
+      for (const part of [title, page.locator('.dou-dialog__body, .dou-drawer__body')]) {
+        assert.ok(
+          await part.evaluate((el) => {
+            el.scrollTop = el.scrollHeight
+            return el.scrollTop > 0 && el.clientHeight >= 28
+          }),
+          `${scene}: independently scrollable text`,
+        )
+      }
+      assert.ok(
+        await page
+          .locator('footer button')
+          .last()
+          .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+      )
+      await page.setViewportSize({ width: 360, height: 160 })
+      await page.locator('footer button').last().click()
+      assert.ok(await page.locator('footer').evaluate((el) => el.scrollTop > 0))
+      await page.locator('footer button').first().click()
+    }
+    await page.keyboard.press('Escape')
+    await title.waitFor({ state: 'hidden' })
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser?.close()
+  await server.close()
+}

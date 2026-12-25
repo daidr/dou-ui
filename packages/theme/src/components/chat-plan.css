@@ -55,10 +55,13 @@
 
   .dou-chat-plan__title {
     flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-weight: var(--dou-font-weight-medium);
   }
 
   .dou-chat-plan__count {
+    flex: none;
     color: var(--dou-color-text-tertiary);
     font-variant-numeric: tabular-nums;
   }
@@ -129,6 +132,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .dou-chat-plan__label {

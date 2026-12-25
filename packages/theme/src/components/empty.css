@@ -56,12 +56,15 @@
   }
 
   .dou-empty__title {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     color: var(--dou-color-text);
     font-weight: var(--dou-font-weight-medium);
   }
 
   .dou-empty__description {
-    max-width: 36em;
+    max-width: min(100%, 36em);
+    overflow-wrap: anywhere;
     color: var(--dou-color-text-tertiary);
     /* centered lines read badly with one character left on the last */
     text-wrap: pretty;

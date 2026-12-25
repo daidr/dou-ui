@@ -12,6 +12,8 @@
 
 `title` 是正文上方的粗体标题；`action` 插槽放在行尾；`closable` 显示关闭按钮，按下后提示条隐藏自己并触发 `close`。
 
+标题和正文里的长文件名、错误码会在可用宽度内换行。把重试等操作放进 `action` 插槽，按钮就能在空间不足时排到正文下方。
+
 <DocDemo src="alert/title-action" column />
 
 ## 多个操作

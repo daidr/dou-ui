@@ -6,7 +6,9 @@
 
 `title` 说明要做什么，默认插槽放具体内容，比如要运行的命令或文件改动。点击按钮触发 `decide`，参数是 `approve`（允许）、`always`（总是允许，需要 `allowAlways`）或 `deny`（拒绝）。
 
-组件不会自己改变状态，回答之后把 `status` 设为 `approved` 或 `denied`，卡片会收起为一行结果。
+把需要核对的文件名放在 `title` 或 `description`，窄卡片里没有空格的长文件名也能换行。需要保留命令的原始行时，在默认插槽里直接放 `<pre>`，过长的行可以在代码块内横向滚动。
+
+组件不会自己改变状态，回答之后把 `status` 设为 `approved` 或 `denied`，卡片会收起并显示结果。
 
 <DocDemo src="chat-confirm/basic" column />
 

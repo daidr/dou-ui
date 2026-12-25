@@ -87,10 +87,7 @@ if (process.env.NODE_ENV !== 'production')
       <span :class="ns.e('result')" role="status">
         <template v-if="status === 'answered'">
           <CheckIcon aria-hidden="true" />
-          <!-- a long label is cut short: the whole of it on hover -->
-          <span :class="ns.e('answer')" :title="chosen?.label">{{
-            chosen?.label ?? t('chat.answered')
-          }}</span>
+          <span :class="ns.e('answer')">{{ chosen?.label ?? t('chat.answered') }}</span>
         </template>
         <template v-else-if="status === 'withdrawn'">
           <UndoIcon aria-hidden="true" />

@@ -103,6 +103,7 @@
   .dou-banner__text {
     min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
     /* trim to the cap height, so CJK text centers on the icon and the action */
     text-box: trim-both cap alphabetic;
   }

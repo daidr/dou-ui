@@ -52,6 +52,9 @@ describe('form rules', () => {
   })
 
   it('checks ranges by text length, item count or number', async () => {
+    // Validation remains in code points, independent of native maxlength and showCount.
+    expect(await check('😀😀', { min: 2, max: 2 })).toBeNull()
+    expect(await check('👩‍💻', { min: 3, max: 3 })).toBeNull()
     expect(await check('ab', { min: 3 })).toBe('至少需要 3 个字符')
     expect(await check('豆豆豆豆', { max: 3 })).toBe('不能超过 3 个字符')
     expect(await check(['a'], { min: 2 })).toBe('至少选择 2 项')

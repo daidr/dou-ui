@@ -110,7 +110,6 @@
     color: inherit;
     font: inherit;
     font-size: max(var(--dou-font-size-input-min, 0px), 1em);
-    line-height: var(--dou-textarea-line-height);
 
     &::placeholder {
       color: var(--dou-color-text-tertiary);
@@ -120,6 +119,11 @@
     &:disabled {
       cursor: not-allowed;
     }
+  }
+
+  .dou-textarea__native,
+  .dou-textarea > [data-dou-autosize] {
+    line-height: var(--dou-textarea-line-height);
   }
 
   /* Growing with the content: done by the browser where it can, else by

@@ -3,6 +3,7 @@ import { CloseIcon, EyeIcon, EyeOffIcon } from '@dou-ui/icons'
 import { computed, nextTick, ref, useAttrs, useTemplateRef } from 'vue'
 import type { StyleValue } from 'vue'
 import { FieldAffix } from '../../utils/field-action'
+import { fieldCount } from '../../utils/field-count'
 import { useNamespace } from '../../utils/namespace'
 import { useLocale } from '../config-provider/use-config'
 import { useFormDisabled, useFormItem, useFormReadonly, useFormSize } from '../form/use-form-item'
@@ -54,12 +55,7 @@ const nativeType = computed(() =>
   props.type === 'password' && props.showPassword && revealed.value ? 'text' : props.type,
 )
 
-const maxLength = computed(() => {
-  const value = Number(attrs.maxlength ?? attrs.maxLength)
-  return Number.isFinite(value) && value > 0 ? value : undefined
-})
-// Count what a person sees as characters, so an emoji counts once.
-const count = computed(() => [...model.value].length)
+const count = computed(() => fieldCount(model.value, attrs, props.type))
 
 const showClear = computed(
   () => props.clearable && !disabled.value && !readonly.value && model.value !== '',
@@ -147,7 +143,7 @@ defineExpose<InputExpose>({
       <EyeIcon v-else />
     </button>
     <span v-if="showCount" :class="ns.e('count')" aria-hidden="true">
-      {{ maxLength ? `${count} / ${maxLength}` : count }}
+      {{ count }}
     </span>
     <FieldAffix
       v-if="slots.suffix"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useAttrs, useId, useTemplateRef, watch } from 'vue'
+import { useAutosize } from '../textarea/autosize'
 import { useNamespace } from '../../utils/namespace'
 import { isComposing } from '../../utils/keyboard'
 import { useLocale } from '../config-provider/use-config'
@@ -53,12 +54,7 @@ const checking = ref(false)
 const field = useTemplateRef<HTMLInputElement | HTMLTextAreaElement>('field')
 const view = useTemplateRef<HTMLElement>('view')
 
-function fit() {
-  const el = field.value
-  if (!props.multiline || !el) return
-  el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
-}
+useAutosize(field, draft)
 
 watch(
   editing,
@@ -67,7 +63,6 @@ watch(
       draft.value = value.value
       error.value = null
       await nextTick()
-      fit()
       field.value?.focus()
       if (props.selectOnEdit) field.value?.select()
     }
@@ -138,7 +133,6 @@ function onBlur() {
 
 function onInput() {
   if (error.value !== null) error.value = null
-  fit()
 }
 
 function onViewKeydown(event: KeyboardEvent) {

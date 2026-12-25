@@ -27,11 +27,47 @@ describe('DouInput extras', () => {
     })
     expect(wrapper.get('.dou-input__count').text()).toBe('2 / 10')
     await wrapper.setProps({ modelValue: '上海👍' })
-    expect(wrapper.get('.dou-input__count').text()).toBe('3 / 10')
+    expect(wrapper.get('.dou-input__count').text()).toBe('4 / 10')
+    await wrapper.setProps({ modelValue: '👩‍💻' })
+    expect(wrapper.get('.dou-input__count').text()).toBe('5 / 10')
   })
 
-  it('counts without a limit', () => {
-    const wrapper = mount(DouInput, { props: { modelValue: 'abc', showCount: true } })
+  it('counts graphemes without a limit', () => {
+    const wrapper = mount(DouInput, { props: { modelValue: '👩‍💻🇨🇳e\u0301', showCount: true } })
     expect(wrapper.get('.dou-input__count').text()).toBe('3')
+  })
+
+  it('counts the sanitized email and URL without writing back to the model', async () => {
+    const wrapper = mount(DouInput, {
+      props: { type: 'email', modelValue: ' a@b ', showCount: true },
+      attrs: { maxlength: 5 },
+    })
+    const count = () => wrapper.get('.dou-input__count').text()
+    expect(count()).toBe('3 / 5')
+    expect(wrapper.props('modelValue')).toBe(' a@b ')
+    await wrapper.setProps({ type: 'url', modelValue: '\t\fa\r\nb\u00a0 ' })
+    expect(count()).toBe('3 / 5')
+    await wrapper.setProps({ type: 'text', modelValue: ' a@b ' })
+    expect(count()).toBe('5 / 5')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('strips ASCII whitespace per address only for multiple email inputs', () => {
+    for (const multiple of [true, '', false]) {
+      const wrapper = mount(DouInput, {
+        props: { type: 'email', modelValue: ' a@b , \tc@d\f ', showCount: true },
+        attrs: { maxlength: 15, multiple },
+      })
+      expect(wrapper.get('.dou-input__count').text()).toBe(
+        multiple === false ? '10 / 15' : '7 / 15',
+      )
+    }
+  })
+
+  it('recognizes zero capacity but does not advertise a limit on number fields', async () => {
+    const wrapper = mount(DouInput, { props: { showCount: true }, attrs: { maxLength: 0 } })
+    expect(wrapper.get('.dou-input__count').text()).toBe('0 / 0')
+    await wrapper.setProps({ type: 'number', modelValue: '12' })
+    expect(wrapper.get('.dou-input__count').text()).toBe('2')
   })
 })

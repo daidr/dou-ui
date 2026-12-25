@@ -16,7 +16,7 @@ export interface InputProps {
   type?: 'text' | 'password' | 'email' | 'url' | 'tel' | 'search' | 'number'
   /** With `type="password"`, a button that shows and hides the password. */
   showPassword?: boolean
-  /** Show how many characters were typed, and the `maxlength` when one is set. */
+  /** Show graphemes, or UTF-16 units used / available with native `maxlength`. */
   showCount?: boolean
 }
 

@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 
 import { isComposing } from '../../utils/keyboard'
 import { SlotNodes, filled } from '../../utils/slot'
 import { devWarn, useStatusCheck } from '../../utils/status-check'
+import { useAutosize } from '../textarea/autosize'
 import { useNamespace } from '../../utils/namespace'
 import { DouButton } from '../button'
 import { DouChatArtifact } from '../chat-artifact'
@@ -221,6 +222,7 @@ const showActions = computed(
 const editing = ref(false)
 const draft = ref('')
 const editorRef = useTemplateRef<HTMLTextAreaElement>('editor')
+useAutosize(editorRef, draft)
 function startEdit() {
   draft.value = text.value
   editing.value = true
@@ -228,7 +230,6 @@ function startEdit() {
     const el = editorRef.value
     el?.focus()
     el?.setSelectionRange(el.value.length, el.value.length)
-    fitEditor()
   })
 }
 function cancelEdit() {
@@ -238,12 +239,6 @@ function saveEdit() {
   if (!draft.value.trim()) return
   editing.value = false
   emit('edit', draft.value)
-}
-function fitEditor() {
-  const el = editorRef.value
-  if (!el) return
-  el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight}px`
 }
 function onEditorKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -312,7 +307,6 @@ const rest = (part: AnyPart) => {
         :class="ns.e('editor-native')"
         rows="1"
         :aria-label="t('chat.edit')"
-        @input="fitEditor"
         @keydown="onEditorKeydown"
       />
       <div :class="ns.e('editor-actions')">

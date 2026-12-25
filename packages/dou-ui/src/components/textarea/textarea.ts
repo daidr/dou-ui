@@ -24,7 +24,7 @@ export interface TextareaProps {
   readonly?: boolean
   /** Mark the value as invalid. Sets `aria-invalid` and paints the edge in the danger tone. */
   invalid?: boolean
-  /** Show how many characters are typed, and the limit when `maxlength` is set. */
+  /** Show graphemes, or UTF-16 units used / available with native `maxlength`. */
   showCount?: boolean
 }
 

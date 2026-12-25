@@ -7,6 +7,19 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.37 · 2026-12-25
+
+### 修复
+
+- **dou-ui、@dou-ui/theme**：ChatInput、多行 Editable、ChatMessage 编辑框及自适应 Textarea 会随宽度和字体变化调整高度；Input 和 Textarea 设置 `maxlength` 后按原生输入容量计数，未设置时可将组合表情计为一个字。 ([#580](https://github.com/daidr/dou-ui/pull/580))
+- **dou-ui、@dou-ui/theme**：修复确认与选择卡片、计划步骤、弹层标题和反馈信息中的长文件名或错误码被截断、遮挡操作的问题，横向表单的自动标签列也会换行，为输入框保留空间。 ([#581](https://github.com/daidr/dou-ui/pull/581))
+- **dou-ui、@dou-ui/sheet、@dou-ui/gantt、@dou-ui/dashboard**：修复切换字号或加载字体后 Sheet 数字被截断、Gantt 和 Scheduler 任务名位置未更新的问题，以及 Dashboard 表格对宽窄字符估算出相同列宽的问题。 ([#582](https://github.com/daidr/dou-ui/pull/582))
+- **dou-ui、@dou-ui/theme**：修复 Ellipsis 在字体加载或切换后缺少展开按钮和全文提示、容器变宽后仍然省略的问题，以及 Text 多行截断时长标识符只显示一行的问题。 ([#583](https://github.com/daidr/dou-ui/pull/583))
+- **dou-ui、@dou-ui/theme**：修复 InputDate 和 DatePicker 的日期时间范围在窄容器中数字重叠或被截断的问题，Pagination 也会根据可用宽度收起邻页或切换到简洁模式，避免大页码溢出和翻页按钮拆行。百万页场景下，省略号列表也能滚动到末项并选中。 ([#584](https://github.com/daidr/dou-ui/pull/584))
+- **dou-ui、@dou-ui/sheet、@dou-ui/flow、@dou-ui/gantt、@dou-ui/chart**：修复工作表自动换行时长编号被裁掉、流程图和甘特图截断表情导致图片导出失败、图表空态导出字号不一致的问题，并减少长文本的重复测量。 ([#585](https://github.com/daidr/dou-ui/pull/585))
+- **dou-ui、@dou-ui/theme**：修复 Ellipsis 切换缓存字体后，粗体文本和使用分字符集字体的文本可能缺少展开按钮和全文提示的问题。 ([#587](https://github.com/daidr/dou-ui/pull/587))
+- **dou-ui**：在不支持原生自动测高的浏览器中，切换仅覆盖部分字符的缓存字体后，ChatInput、多行 Editable、ChatMessage 编辑框和自适应 Textarea 也会更新高度。同一文档内的文字测量、Ellipsis、自适应输入框、Steps 和 NodeGraph 共用一个字体加载监听器，最后一个组件卸载时自动移除。 ([#588](https://github.com/daidr/dou-ui/pull/588))
+
 ## 0.1.0-alpha.36 · 2026-12-12
 
 ### 修复

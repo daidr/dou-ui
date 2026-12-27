@@ -1516,6 +1516,17 @@ const ecosystemArts: Record<string, string | ((id: string) => string)> = {
     visits.forEach((v, i) => (art += circle(x(i), y(v), 2, 'c2')))
     return art
   },
+  mindmap:
+    path(
+      'M82 60C66 60 72 32 54 32H28M82 60C66 60 72 88 54 88H20M118 60C134 60 128 40 146 40H180M118 60C134 60 128 80 146 80H172',
+      'ln',
+    ) +
+    rect(78, 49, 44, 22, 'k', 8) +
+    bar(86, 58, 28, 'p') +
+    bar(30, 24, 24) +
+    bar(22, 80, 32) +
+    bar(146, 32, 32) +
+    bar(146, 72, 24),
   // a crosstab: an open column group over its months, a tree of row groups
   // (one open, one closed) and the grand total kept at the bottom
   pivot: () => {

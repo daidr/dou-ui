@@ -152,6 +152,8 @@ const chartSidebar = ecosystem('图表', [
   { text: '导出与服务端渲染', link: '/chart/export' },
   { text: '自定义系列', link: '/chart/custom' },
 ])
+const mindmapSidebar = ecosystem('思维导图', [{ text: '思维导图', link: '/mindmap/' }])
+
 const pivotSidebar = ecosystem('数据透视', [
   { text: '介绍', link: '/pivot/' },
   { text: '字段面板', link: '/pivot/fields' },
@@ -237,7 +239,7 @@ export default defineConfig({
         text: '生态系统',
         link: '/ecosystem/',
         activeMatch:
-          '^/(ecosystem|editor|flow|gantt|sheet|chart|form-builder|code|pivot|dashboard)(/|$)',
+          '^/(ecosystem|editor|flow|gantt|sheet|chart|form-builder|code|mindmap|pivot|dashboard)(/|$)',
       },
       { text: '图标', link: '/icons/' },
       { text: '集成', link: '/integrations/vite' },
@@ -291,6 +293,7 @@ export default defineConfig({
             { text: '图表', link: '/chart/' },
             { text: '表单设计器', link: '/form-builder/' },
             { text: '代码编辑器', link: '/code/' },
+            { text: '思维导图', link: '/mindmap/' },
             { text: '数据透视', link: '/pivot/' },
             { text: '仪表盘', link: '/dashboard/' },
           ],
@@ -303,6 +306,7 @@ export default defineConfig({
       '/chart': chartSidebar,
       '/form-builder': formBuilderSidebar,
       '/code': codeSidebar,
+      '/mindmap': mindmapSidebar,
       '/pivot': pivotSidebar,
       '/dashboard': dashboardSidebar,
       '/icons': [
@@ -608,6 +612,11 @@ export default defineConfig({
         {
           find: /^@dou-ui\/dashboard\/style\.css$/,
           replacement: r('../../packages/dashboard/src/style.css'),
+        },
+        { find: /^@dou-ui\/mindmap$/, replacement: r('../../packages/mindmap/src/index.ts') },
+        {
+          find: /^@dou-ui\/mindmap\/style\.css$/,
+          replacement: r('../../packages/mindmap/src/style.css'),
         },
         { find: /^@dou-ui\/pivot$/, replacement: r('../../packages/pivot/src/index.ts') },
         {

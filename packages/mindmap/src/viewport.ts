@@ -16,6 +16,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   let mode: 'initial' | 'fit' | 'manual' = 'initial'
   let width = 0
   let height = 0
+  // Signed horizontal overhang, measured before scene scaling. Focus can
+  // show the toggle even when an expanded parent isn't hovered yet.
+  const toggles = new Map<string, number>()
   let observer: ResizeObserver | undefined
 
   function fit(initial: boolean) {
@@ -41,21 +44,46 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     fit(false)
   }
 
-  function intersects(box: Box) {
+  function targetBox(id: string) {
+    const box = drawing.value?.boxes.get(id)
+    const extra = toggles.get(id)
+    if (!box || !extra) return box
+    return { ...box, x: box.x + Math.min(0, extra), width: box.width + Math.abs(extra) }
+  }
+
+  function contains(box: Box, margin = 0) {
     const z = scale.value
     const left = x.value + box.x * z
     const top = y.value + box.y * z
-    return left < width && left + box.width * z > 0 && top < height && top + box.height * z > 0
+    return (
+      left >= margin &&
+      left + box.width * z <= width - margin &&
+      top >= margin &&
+      top + box.height * z <= height - margin
+    )
   }
 
-  function hasVisibleTopic() {
-    for (const box of drawing.value!.boxes.values()) if (intersects(box)) return true
+  function hasReadableTopic() {
+    // A sliver of padding or an icon isn't a readable title. Allow partial
+    // views of oversized topics without snapping back during free panning.
+    const z = scale.value
+    for (const box of drawing.value!.boxes.values()) {
+      const left = x.value + box.x * z
+      const top = y.value + box.y * z
+      const visibleWidth = Math.min(width, left + box.width * z) - Math.max(0, left)
+      const visibleHeight = Math.min(height, top + box.height * z) - Math.max(0, top)
+      if (
+        visibleWidth >= Math.min(width, box.width * z) / 2 &&
+        visibleHeight >= Math.min(height, box.height * z) / 2
+      )
+        return true
+    }
     return false
   }
 
   function isInView(id: string) {
-    const box = drawing.value?.boxes.get(id)
-    return !!box && intersects(box)
+    const box = targetBox(id)
+    return !!box && contains(box)
   }
 
   function measure() {
@@ -68,8 +96,16 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     width = clientWidth
     height = clientHeight
     const sizes = new Map<string, { width: number; height: number }>()
+    toggles.clear()
     for (const el of scene.value.querySelectorAll<HTMLElement>('[role="treeitem"]')) {
-      sizes.set(el.dataset.id!, { width: el.offsetWidth, height: el.offsetHeight })
+      const id = el.dataset.id!
+      const size = { width: el.offsetWidth, height: el.offsetHeight }
+      sizes.set(id, size)
+      const toggle = el.querySelector<HTMLElement>('.dou-mind-map__toggle')
+      if (toggle) {
+        const left = toggle.offsetLeft
+        toggles.set(id, left < 0 ? left : Math.max(0, left + toggle.offsetWidth - size.width))
+      }
     }
     drawing.value = arrange(visible.value, sizes)
     const after = drawing.value.boxes.get(active.value)
@@ -80,7 +116,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
       const changedSize = before.width !== after.width || before.height !== after.height
-      if ((wasVisible && (resized || changedSize)) || !hasVisibleTopic())
+      if ((wasVisible && (resized || changedSize)) || !hasReadableTopic())
         reveal(active.value, false)
     }
   }
@@ -101,21 +137,14 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
 
   function reveal(id: string, readable: boolean) {
     const map = drawing.value
-    const box = map?.boxes.get(id)
+    const box = targetBox(id)
     const el = viewport.value
     if (!map || !box || !el) return
     const { clientWidth: w, clientHeight: h } = el
     if (!w || !h) return
     const z = scale.value
     mode = 'manual'
-    if (
-      (!readable || z >= 0.85) &&
-      x.value + box.x * z >= 8 &&
-      x.value + (box.x + box.width) * z <= w - 8 &&
-      y.value + box.y * z >= 8 &&
-      y.value + (box.y + box.height) * z <= h - 8
-    )
-      return
+    if ((!readable || z >= 0.85) && contains(box, 8)) return
     scale.value = Math.min(
       readable ? Math.max(1, z) : z,
       Math.max(1, w - 40) / box.width,
@@ -131,7 +160,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
         space >= 2 * padding ? space / 2 : Math.min(padding, Math.max(space - padding, ideal))
       return shift - edge * scale.value
     }
-    x.value = offset(w, map.left, map.width, center(box).x)
+    const left = Math.min(map.left, box.x)
+    const right = Math.max(map.left + map.width, box.x + box.width)
+    x.value = offset(w, left, right - left, center(box).x)
     y.value = offset(h, map.top, map.height, center(box).y)
   }
 

@@ -31,7 +31,17 @@ function setup(props: Partial<MindMapProps> = {}) {
 }
 
 function sizedViewport(width = 375, height = 400) {
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains('dou-mind-map__toggle') ? 20 : 100
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (!this.classList.contains('dou-mind-map__toggle')) return 0
+    return this.parentElement?.classList.contains('is-left') ? -27 : 107
+  })
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(36)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height)
@@ -83,13 +93,16 @@ function chain() {
   return { id: 'root', label: '根主题', children: [tree] }
 }
 
-async function panToEnd(wrapper: ReturnType<typeof setup>) {
+async function pan(wrapper: ReturnType<typeof setup>, dx: number) {
   const viewport = wrapper.get<HTMLElement>('.dou-mind-map__viewport')
   viewport.element.setPointerCapture = vi.fn<HTMLElement['setPointerCapture']>()
   const pointer = { pointerId: 1, isPrimary: true, button: 0, clientY: 100 }
   await viewport.trigger('pointerdown', { ...pointer, clientX: 300 })
-  await viewport.trigger('pointermove', { ...pointer, clientX: -230 })
+  await viewport.trigger('pointermove', { ...pointer, clientX: 300 + dx })
   await viewport.trigger('lostpointercapture', pointer)
+}
+async function panToEnd(wrapper: ReturnType<typeof setup>) {
+  await pan(wrapper, -530)
   expect(bounds(wrapper.get<HTMLElement>('[data-id=root]').element).right).toBeLessThan(0)
   const end = wrapper.get<HTMLElement>('[data-id=end]').element
   expectVisible(end)
@@ -170,6 +183,55 @@ describe('DouMindMap', () => {
     expectVisible(wrapper.get<HTMLElement>('[data-id=root]').element)
     expect(wrapper.findAll('[role=treeitem]')).toHaveLength(1)
   })
+  it('preserves a clipped root on resize but reveals it if collapse leaves only a sliver', async () => {
+    const resize = sizedViewport()
+    const wrapper = setup({ data: chain(), collapsedKeys: [] })
+    await pan(wrapper, -225)
+    const root = wrapper.get<HTMLElement>('[data-id=root]').element
+    const before = bounds(root)
+    expect(before.right).toBeCloseTo(2.5)
+    expectVisible(wrapper.get<HTMLElement>('[data-id="1"]').element)
+    await resize(376)
+    expect(bounds(root)).toEqual(before)
+    await resize(375)
+    await wrapper.setProps({ collapsedKeys: ['root'] })
+    expectVisible(root)
+    expect(bounds(root).scale).toBe(0.8)
+  })
+  it.each(['left', 'right'])(
+    'reveals the entire outer %s toggle on search and focus',
+    async (side) => {
+      sizedViewport()
+      const tree = chain()
+      if (side === 'left') tree.children.unshift({ id: 'first', label: '首项' })
+      const wrapper = setup({ data: tree, collapsedKeys: ['4'] })
+      const item = wrapper.get<HTMLElement>('[data-id="4"]').element
+      const toggle = item.querySelector<HTMLElement>('.dou-mind-map__toggle')!
+      expect(item.classList.contains('is-left')).toBe(side === 'left')
+      function clearance() {
+        const { left, scale } = bounds(item)
+        const start = left + toggle.offsetLeft * scale
+        return side === 'left' ? start : 375 - start - toggle.offsetWidth * scale
+      }
+      const input = wrapper.get('input')
+      await input.setValue('中间层')
+      await input.trigger('keydown', { key: 'Enter', shiftKey: true })
+      expect(wrapper.get('.is-current').element).toBe(item)
+      expect(bounds(item).scale).toBe(1)
+      expect(clearance()).toBeGreaterThanOrEqual(8)
+      await wrapper.get('[title="放大"]').trigger('click')
+      const map = wrapper.vm as unknown as MindMapExpose
+      expect(await map.focusNode('4')).toBe(true)
+      expect(bounds(item).scale).toBe(1.25)
+      expect(clearance()).toBeGreaterThanOrEqual(8)
+      // Pan just the icon out of view. The entire title is still visible.
+      await pan(wrapper, (side === 'left' ? -1 : 1) * (clearance() + 5))
+      expectVisible(item)
+      expect(clearance()).toBeLessThan(0)
+      expect(await map.focusNode('4')).toBe(true)
+      expect(clearance()).toBeGreaterThanOrEqual(8)
+    },
+  )
   it('preserves the panned reading position across a small resize and equivalent refresh', async () => {
     const resize = sizedViewport()
     const wrapper = setup({ data: chain() })

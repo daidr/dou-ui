@@ -33,7 +33,17 @@ import { DouMindMap } from '@dou-ui/mindmap'
 
 默认双侧布局从根主题向两侧延伸。组件按叶子数量把一级分支分成连续的两组，先右后左，每侧从上到下保持输入顺序。收起一个分支不会导致其他分支换边。设置 `layout="right"` 后，所有主题按输入顺序从上到下排列在右侧。
 
+首屏会尽量展示全图。如果需要缩到 80% 以下才能放下，组件会以根主题为中心，按 80% 显示。拖动空白处可以浏览其他分支，点击「适应窗口」可以查看全图。
+
 下例有 30 个主题，最深 6 层。试试收起「设计系统」，再搜索「对比度」。搜索会展开匹配项的祖先并把结果移入视野，保留其他分支的折叠状态。
+
+复制布局示例时，如果没有使用 `dou-ui/style.css`，请在入口文件中额外引入三个基础控件的样式。单独使用导图时无需引入它们。
+
+```ts
+import 'dou-ui/components/button/style'
+import 'dou-ui/components/segmented-control/style'
+import 'dou-ui/components/space/style'
+```
 
 <DocDemo src="mindmap/layout" />
 

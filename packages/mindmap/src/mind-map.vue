@@ -18,27 +18,38 @@ const props = withDefaults(defineProps<MindMapProps>(), { layout: 'both', toolba
 const emit = defineEmits<MindMapEmits>()
 const { locale } = useLocale()
 const messages = computed(() => ({
-  ...(locale.value.name.startsWith('zh')
+  ...(locale.value.name === 'zh-TW'
     ? {
-        search: '搜索主题',
-        previous: '上一个结果',
-        next: '下一个结果',
+        search: '搜尋主題',
+        previous: '上一個結果',
+        next: '下一個結果',
         zoomIn: '放大',
-        zoomOut: '缩小',
-        fit: '适应窗口',
-        expand: '展开',
-        collapse: '折叠',
+        zoomOut: '縮小',
+        fit: '適應視窗',
+        expand: '展開',
+        collapse: '摺疊',
       }
-    : {
-        search: 'Search topics',
-        previous: 'Previous result',
-        next: 'Next result',
-        zoomIn: 'Zoom in',
-        zoomOut: 'Zoom out',
-        fit: 'Fit to view',
-        expand: 'Expand',
-        collapse: 'Collapse',
-      }),
+    : locale.value.name.startsWith('zh')
+      ? {
+          search: '搜索主题',
+          previous: '上一个结果',
+          next: '下一个结果',
+          zoomIn: '放大',
+          zoomOut: '缩小',
+          fit: '适应窗口',
+          expand: '展开',
+          collapse: '折叠',
+        }
+      : {
+          search: 'Search topics',
+          previous: 'Previous result',
+          next: 'Next result',
+          zoomIn: 'Zoom in',
+          zoomOut: 'Zoom out',
+          fit: 'Fit to view',
+          expand: 'Expand',
+          collapse: 'Collapse',
+        }),
   ...props.messages,
 }))
 
@@ -54,6 +65,7 @@ const visible = computed(() => {
   })
 })
 const active = ref(props.data.id)
+const pendingSearch = ref<string>()
 const {
   viewport,
   scene,
@@ -70,7 +82,8 @@ const {
   pin,
   reset,
 } = useViewport(visible, active)
-watch(topics, reset)
+watch([() => props.data.id, () => props.layout], reset)
+let fallback: { id: string; restoreFocus: boolean } | undefined
 watch(visible, (items, old) => {
   if (items.some((t) => t.node.id === active.value)) return
   const hadFocus = scene.value?.contains(document.activeElement)
@@ -78,7 +91,15 @@ watch(visible, (items, old) => {
   let ancestor = old.find((t) => t.node.id === active.value)?.parent
   while (ancestor && !ids.has(ancestor.node.id)) ancestor = ancestor.parent
   active.value = ancestor?.node.id ?? props.data.id
-  if (hadFocus) nextTick(focusActive)
+  fallback = { id: active.value, restoreFocus: !!hadFocus }
+})
+watch(drawing, () => {
+  if (!fallback) return
+  const { id, restoreFocus } = fallback
+  fallback = undefined
+  if (active.value !== id) return
+  reveal(id, false)
+  if (restoreFocus) focusActive()
 })
 
 function update(keys: Set<string>) {
@@ -103,6 +124,7 @@ function handleFocus(item: Topic, event: FocusEvent) {
   if ((event.target as Element).matches(':focus-visible')) reveal(active.value, false)
 }
 function activate(item: Topic) {
+  pendingSearch.value = undefined
   active.value = item.node.id
   toggle(item)
   emit('node-click', item.node)
@@ -135,6 +157,7 @@ function keydown(e: KeyboardEvent, item: Topic, i: number) {
       return
   }
   e.preventDefault()
+  pendingSearch.value = undefined
   if (target) {
     active.value = target.node.id
     reveal(active.value, false)
@@ -142,21 +165,22 @@ function keydown(e: KeyboardEvent, item: Topic, i: number) {
   }
 }
 
-async function locate(item: Topic, focus: boolean) {
+function expandPath(item: Topic) {
   const keys = new Set(collapsed.value)
   for (let parent = item.parent; parent; parent = parent.parent) keys.delete(parent.node.id)
   if (keys.size !== collapsed.value.size) update(keys)
-  await nextTick()
-  const id = item.node.id
-  if (!drawing.value?.boxes.has(id)) return false
-  active.value = id
-  reveal(id, true)
-  if (focus) await nextTick(focusActive)
-  return true
 }
 async function focusNode(id: string) {
   const item = topics.value.find((t) => t.node.id === id)
-  return item ? locate(item, true) : false
+  if (!item) return false
+  pendingSearch.value = undefined
+  expandPath(item)
+  await nextTick()
+  if (!drawing.value?.boxes.has(id)) return false
+  active.value = id
+  reveal(id, true)
+  await nextTick(focusActive)
+  return true
 }
 const query = ref('')
 const term = computed(() => query.value.trim().toLowerCase())
@@ -174,12 +198,34 @@ function step(delta: number) {
   const n = matches.value.length
   if (!n) return
   cursor.value = (cursor.value + delta + n) % n
-  void locate(matches.value[cursor.value]!, false)
+  const item = matches.value[cursor.value]!
+  pendingSearch.value = item.node.id
+  expandPath(item)
 }
-watch(matches, () => {
+watch([term, matches], ([value, items], [previous, old]) => {
+  if (value === previous) {
+    const id = old[cursor.value]?.node.id
+    const index = items.findIndex((t) => t.node.id === id)
+    if (index >= 0) {
+      cursor.value = index
+      return
+    }
+  }
+  pendingSearch.value = undefined
   cursor.value = 0
   step(0)
 })
+// Controlled parents may accept an expansion several renders later.
+watch(
+  [pendingSearch, drawing],
+  ([id, map]) => {
+    if (id === undefined || !map?.boxes.has(id)) return
+    pendingSearch.value = undefined
+    active.value = id
+    reveal(id, true)
+  },
+  { flush: 'post' },
+)
 function style(item: Topic) {
   const box = drawing.value?.boxes.get(item.node.id)
   return {

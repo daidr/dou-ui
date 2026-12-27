@@ -1,5 +1,6 @@
 import { mount, enableAutoUnmount } from '@vue/test-utils'
-import { nextTick, h } from 'vue'
+import { nextTick, h, shallowRef } from 'vue'
+import { DouConfigProvider, en, zhCN, zhTW } from 'dou-ui'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouMindMap, type MindMapExpose, type MindMapProps } from '../index'
@@ -7,6 +8,7 @@ import { DouMindMap, type MindMapExpose, type MindMapProps } from '../index'
 enableAutoUnmount(afterEach)
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 const data = {
   id: 'root',
@@ -28,6 +30,59 @@ function setup(props: Partial<MindMapProps> = {}) {
   return mount(DouMindMap, { props: { data, ...props }, attachTo: document.body })
 }
 
+function sizedViewport(width = 375, height = 400) {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(36)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height)
+  let measure: () => void
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        measure = callback
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
+  return async (newWidth: number) => {
+    width = newWidth
+    measure()
+    await nextTick()
+  }
+}
+function bounds(el: HTMLElement) {
+  const scene = el.closest<HTMLElement>('[role=tree]')!
+  const [dx, dy, scale] = scene.style.transform.match(/-?\d+(?:\.\d+)?/g)!.map(Number) as [
+    number,
+    number,
+    number,
+  ]
+  const left = dx + parseFloat(el.style.left) * scale
+  const top = dy + parseFloat(el.style.top) * scale
+  return {
+    left,
+    top,
+    right: left + el.offsetWidth * scale,
+    bottom: top + el.offsetHeight * scale,
+    scale,
+  }
+}
+function expectVisible(el: HTMLElement) {
+  const { left, top, right, bottom } = bounds(el)
+  const view = el.closest<HTMLElement>('.dou-mind-map__viewport')!
+  expect(left).toBeGreaterThanOrEqual(0)
+  expect(top).toBeGreaterThanOrEqual(0)
+  expect(right).toBeLessThanOrEqual(view.clientWidth)
+  expect(bottom).toBeLessThanOrEqual(view.clientHeight)
+}
+function chain() {
+  let tree: MindMapProps['data'] = { id: 'end', label: '末端' }
+  for (let i = 4; i > 0; i--) tree = { id: String(i), label: '中间层', children: [tree] }
+  return { id: 'root', label: '根主题', children: [tree] }
+}
+
 describe('DouMindMap', () => {
   it('renders without measuring during SSR', async () => {
     const html = await renderToString(h(DouMindMap, { data, collapsedKeys: ['a'], toolbar: false }))
@@ -35,27 +90,122 @@ describe('DouMindMap', () => {
     expect(html).not.toContain('Review 笔记')
     expect(html).not.toContain('type="search"')
   })
-  it('pins the clicked topic through collapse and expand', async () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(36)
-    const wrapper = setup({ layout: 'right' })
-    await nextTick()
-    const branch = wrapper.get('[data-id="a"]')
-    const scene = wrapper.get('[role=tree]')
-    function screenY() {
-      const y = parseFloat((branch.element as HTMLElement).style.top)
-      const translate = (scene.element as HTMLElement).style.transform.match(/, ([-\d.]+)px/)
-      return y + Number(translate?.[1])
-    }
-    const before = screenY()
-    for (const expanded of ['false', 'true']) {
+  it('pins a nested topic when controlled siblings reflow and data is cloned', async () => {
+    sizedViewport(1200, 700)
+    const tree = { id: 'top', label: '目录', children: [data] }
+    const wrapper = setup({ data: tree, layout: 'right', collapsedKeys: [] })
+    await wrapper.get('[title="放大"]').trigger('click')
+    const branch = wrapper.get<HTMLElement>('[data-id=b]')
+    branch.element.focus()
+    const before = bounds(branch.element)
+    expect(before.scale).toBe(1.25)
+    for (const keys of [['a', 'b'], []]) {
+      const oldTop = branch.element.style.top
       await branch.trigger('click')
-      await nextTick()
-      expect(branch.attributes('aria-expanded')).toBe(expanded)
-      expect(branch.attributes('tabindex')).toBe('0')
-      expect(screenY()).toBe(before)
+      // Parent toggles siblings together, so b really moves in layout space.
+      await wrapper.setProps({ data: { ...tree }, collapsedKeys: keys })
+      expect(branch.attributes('aria-expanded')).toBe(String(!keys.length))
+      expect(branch.element.style.top).not.toBe(oldTop)
+      expect(bounds(branch.element)).toEqual(before)
+      expect(document.activeElement).toBe(branch.element)
     }
-    expect(wrapper.emitted('node-click')?.[0]).toEqual([data.children[0]])
+    expect(wrapper.emitted('node-click')?.[0]).toEqual([data.children[1]])
+  })
+  it.each(['right', 'both'] as const)(
+    'opens %s at readable scale and still fits the full tree on demand',
+    async (layout) => {
+      sizedViewport()
+      const wrapper = setup({ data: chain(), layout })
+      await nextTick()
+      const root = wrapper.get<HTMLElement>('[data-id=root]').element
+      const initial = bounds(root)
+      expect(initial.scale).toBe(0.8)
+      expect((initial.left + initial.right) / 2).toBe(375 / 2)
+      await wrapper.get('[title="适应窗口"]').trigger('click')
+      expect(bounds(root).scale).toBeLessThan(0.8)
+      for (const node of wrapper.findAll<HTMLElement>('[role=treeitem]'))
+        expectVisible(node.element)
+    },
+  )
+  it('keeps a zoomed topic visible after the viewport shrinks', async () => {
+    const resize = sizedViewport(1000)
+    const wrapper = setup({ collapsedKeys: ['root'] })
+    await wrapper.get('[title="放大"]').trigger('click')
+    const root = wrapper.get<HTMLElement>('[data-id=root]').element
+    expect(bounds(root).left).toBeGreaterThan(375)
+    await resize(375)
+    expectVisible(root)
+    expect(bounds(root).scale).toBe(1.25)
+  })
+  it('waits for controlled expansion, then reveals the fallback without taking search focus', async () => {
+    sizedViewport()
+    const tree = chain()
+    const wrapper = setup({ data: tree, collapsedKeys: ['root'] })
+    const input = wrapper.get('input')
+    input.element.focus()
+    await wrapper.get('[title="放大"]').trigger('click')
+    await input.setValue('末端')
+    await nextTick()
+    expect(wrapper.find('[data-id=end]').exists()).toBe(false)
+    await wrapper.setProps({ data: { ...tree }, collapsedKeys: ['root'] })
+    expect(wrapper.emitted('update:collapsedKeys')).toEqual([[[]]])
+    await wrapper.setProps({ data: { ...tree }, collapsedKeys: [] })
+    await nextTick()
+    expectVisible(wrapper.get<HTMLElement>('[data-id=end]').element)
+    const root = wrapper.get<HTMLElement>('[data-id=root]').element
+    expect(bounds(root).right).toBeLessThan(0)
+    await wrapper.setProps({ data: { ...tree }, collapsedKeys: ['root'] })
+    await nextTick()
+    expectVisible(root)
+    expect(root.tabIndex).toBe(0)
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.emitted('update:collapsedKeys')).toHaveLength(1)
+  })
+  it('cancels delayed location when the search changes', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: chain(), collapsedKeys: ['root'] })
+    const input = wrapper.get('input')
+    await input.setValue('末端')
+    await input.setValue('根主题')
+    await wrapper.setProps({ collapsedKeys: [] })
+    await nextTick()
+    expectVisible(wrapper.get<HTMLElement>('[data-id=root]').element)
+    expect(wrapper.get('[tabindex="0"]').attributes('data-id')).toBe('root')
+  })
+  it('preserves the current ID across a refresh and never reopens a collapsed match', async () => {
+    const wrapper = setup({ collapsedKeys: [] })
+    const input = wrapper.get('input')
+    await input.setValue('笔记')
+    await input.trigger('keydown', { key: 'Enter' })
+    const tree = { ...data, children: [{ id: 'more', label: '补充笔记' }, ...data.children] }
+    await wrapper.setProps({ data: tree })
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ba')
+    expect(wrapper.text()).toContain('3/3')
+    await wrapper.get('[data-id=b]').trigger('click')
+    await wrapper.setProps({ data: { ...tree }, collapsedKeys: ['b'] })
+    expect(wrapper.emitted('update:collapsedKeys')).toEqual([[['b']]])
+    expect(wrapper.text()).toContain('3/3')
+  })
+  it('switches built-in locales at runtime and retains message overrides', async () => {
+    const locale = shallowRef(zhCN)
+    const wrapper = mount({
+      render: () =>
+        h(DouConfigProvider, { locale: locale.value }, () =>
+          h(DouMindMap, { data, messages: { zoomIn: '+' } }),
+        ),
+    })
+    for (const [lang, search, collapse, fit] of [
+      [zhCN, '搜索主题', '折叠', '适应窗口'],
+      [zhTW, '搜尋主題', '摺疊', '適應視窗'],
+      [en, 'Search topics', 'Collapse', 'Fit to view'],
+    ] as const) {
+      locale.value = lang
+      await nextTick()
+      expect(wrapper.get('input').attributes('aria-label')).toBe(search)
+      expect(wrapper.get('[data-id=root]').attributes('title')).toBe(collapse)
+      expect(wrapper.find(`[title="${fit}"]`).exists()).toBe(true)
+      expect(wrapper.find('[title="+"]').exists()).toBe(true)
+    }
   })
   it('searches collapsed descendants, preserves other branches, cycles both ways', async () => {
     const wrapper = setup()

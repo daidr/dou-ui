@@ -22,7 +22,11 @@ export interface Topic {
 export function indexTree(root: MindMapNode, layout: MindMapLayout) {
   const topics: Topic[] = []
   const ids = new Set<string>()
-  function visit(node: MindMapNode, parent?: Topic, position = 1): Topic {
+  const stack: { node: MindMapNode; parent?: Topic; position: number }[] = [
+    { node: root, position: 1 },
+  ]
+  while (stack.length) {
+    const { node, parent, position } = stack.pop()!
     if (ids.has(node.id)) throw new Error(`[@dou-ui/mindmap] Duplicate topic id: ${node.id}`)
     ids.add(node.id)
     const branch = parent?.parent ? parent.branch : position - 1
@@ -37,11 +41,18 @@ export function indexTree(root: MindMapNode, layout: MindMapLayout) {
       weight: 0,
     }
     topics.push(item)
-    item.children = node.children?.map((child, i) => visit(child, item, i + 1)) ?? []
-    item.weight = item.children.reduce((n, c) => n + c.weight, 0) || 1
-    return item
+    parent?.children.push(item)
+    const children = node.children ?? []
+    for (let i = children.length - 1; i >= 0; i--)
+      stack.push({ node: children[i]!, parent: item, position: i + 1 })
   }
-  const tree = visit(root)
+  // Reverse preorder visits every child before its parent, even on deep chains.
+  for (let i = topics.length - 1; i >= 0; i--) {
+    const item = topics[i]!
+    if (!item.children.length) item.weight = 1
+    if (item.parent) item.parent.weight += item.weight
+  }
+  const tree = topics[0]!
   if (layout === 'both') {
     let split = 0,
       count = 0
@@ -93,7 +104,9 @@ export function arrange(topics: Topic[], sizes: Map<string, Size>) {
     const size = sizes.get(item.node.id)
     if (size) heights.set(item, Math.max(size.height, span(children(item), gap(item))))
   }
-  function place(item: Topic, start: number, center: number) {
+  const stack = [{ item: root, start: 0, center: 0 }]
+  while (stack.length) {
+    const { item, start, center } = stack.pop()!
     const { width, height } = sizes.get(item.node.id)!
     const x = item.side > 0 ? start : start - width
     const y = center - height / 2
@@ -119,11 +132,10 @@ export function arrange(topics: Topic[], sizes: Map<string, Size>) {
         const y2 = child.depth < 2 ? mid : mid + sizes.get(child.node.id)!.height / 2 - 1
         const d = `M${from} ${y1} C${from + distance * 0.48} ${y1} ${to - distance * 0.55} ${y2} ${to} ${y2}`
         links.push({ d, branch: child.branch, depth: child.depth })
-        place(child, to, mid)
+        stack.push({ item: child, start: to, center: mid })
         cursor += h + gap(item)
       }
     }
   }
-  place(root, 0, 0)
   return { boxes, links, left, top, width: right - left, height: bottom - top }
 }

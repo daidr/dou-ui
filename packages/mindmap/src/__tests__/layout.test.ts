@@ -18,6 +18,20 @@ function tree() {
 }
 
 describe('mind map layout', () => {
+  it('indexes a collapsed chain and places all 10,000 levels without recursion', () => {
+    let data: MindMapNode = { id: 'end', label: '末端' }
+    for (let i = 9998; i >= 0; i--) data = { id: String(i), label: '主题', children: [data] }
+    const topics = indexTree(data, 'both')
+    expect(topics[0]!.weight).toBe(1)
+    expect(topics.at(-1)!.depth).toBe(9999)
+    const size = { width: 100, height: 36 }
+    const collapsed = arrange(topics.slice(0, 1), new Map([[data.id, size]]))
+    expect(collapsed.boxes.size).toBe(1)
+    expect(collapsed.links).toHaveLength(0)
+    const expanded = arrange(topics, new Map(topics.map((t) => [t.node.id, size])))
+    expect(expanded.links).toHaveLength(9999)
+    expect(expanded.boxes.get('end')!.x + size.width).toBe(expanded.width)
+  })
   it.each(['both', 'right'] as const)(
     'keeps varied multiline boxes apart and within bounds (%s)',
     (layout) => {

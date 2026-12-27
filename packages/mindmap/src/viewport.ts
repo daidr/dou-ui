@@ -13,10 +13,12 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const x = ref(0)
   const y = ref(0)
   const transform = computed(() => `translate(${x.value}px, ${y.value}px) scale(${scale.value})`)
-  let fitted = true
+  let mode: 'initial' | 'fit' | 'manual' = 'initial'
+  let width = 0
+  let height = 0
   let observer: ResizeObserver | undefined
 
-  function fitView() {
+  function fit(initial: boolean) {
     const el = viewport.value
     const map = drawing.value
     if (!el || !map || !el.clientWidth || !el.clientHeight) return
@@ -25,13 +27,26 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       Math.max(1, el.clientWidth - 64) / map.width,
       Math.max(1, el.clientHeight - 64) / map.height,
     )
-    x.value = el.clientWidth / 2 - (map.left + map.width / 2) * scale.value
-    y.value = el.clientHeight / 2 - (map.top + map.height / 2) * scale.value
-    fitted = true
+    const target =
+      initial && scale.value < 0.8
+        ? center(map.boxes.get(visible.value[0]!.node.id)!)
+        : { x: map.left + map.width / 2, y: map.top + map.height / 2 }
+    if (initial) scale.value = Math.max(0.8, scale.value)
+    x.value = el.clientWidth / 2 - target.x * scale.value
+    y.value = el.clientHeight / 2 - target.y * scale.value
+  }
+
+  function fitView() {
+    mode = 'fit'
+    fit(false)
   }
 
   function measure() {
-    if (!scene.value) return
+    if (!scene.value || !viewport.value) return
+    const { clientWidth, clientHeight } = viewport.value
+    const resized = width !== clientWidth || height !== clientHeight
+    width = clientWidth
+    height = clientHeight
     const sizes = new Map<string, { width: number; height: number }>()
     for (const el of scene.value.querySelectorAll<HTMLElement>('[role="treeitem"]')) {
       sizes.set(el.dataset.id!, { width: el.offsetWidth, height: el.offsetHeight })
@@ -39,11 +54,14 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const before = drawing.value?.boxes.get(active.value)
     drawing.value = arrange(visible.value, sizes)
     const after = drawing.value.boxes.get(active.value)
-    if (fitted || !before || !after) fitView()
+    if (mode !== 'manual') fit(mode === 'initial')
+    else if (!before || !after) fitView()
     else {
       // Pin the operated topic, not the root or the bounds of its subtree.
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
+      if (resized || before.width !== after.width || before.height !== after.height)
+        reveal(active.value, false)
     }
   }
 
@@ -67,7 +85,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const el = viewport.value
     if (!map || !box || !el) return
     const { clientWidth: w, clientHeight: h } = el
+    if (!w || !h) return
     const z = scale.value
+    mode = 'manual'
     if (
       (!readable || z >= 0.85) &&
       x.value + box.x * z >= 8 &&
@@ -77,7 +97,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     )
       return
     scale.value = Math.min(
-      Math.max(1, z),
+      readable ? Math.max(1, z) : z,
       Math.max(1, w - 40) / box.width,
       Math.max(1, h - 40) / box.height,
     )
@@ -93,7 +113,6 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     }
     x.value = offset(w, map.left, map.width, center(box).x)
     y.value = offset(h, map.top, map.height, center(box).y)
-    fitted = false
   }
 
   function zoom(
@@ -105,7 +124,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     x.value = px - ((px - x.value) * z) / scale.value
     y.value = py - ((py - y.value) * z) / scale.value
     scale.value = z
-    fitted = false
+    mode = 'manual'
   }
   function wheel(event: WheelEvent) {
     if (!(event.ctrlKey || event.metaKey)) return
@@ -126,7 +145,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   }
   function move(event: PointerEvent) {
     if (drag.value?.id !== event.pointerId) return
-    fitted = false
+    mode = 'manual'
     x.value = event.clientX - drag.value.x
     y.value = event.clientY - drag.value.y
   }
@@ -144,10 +163,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     start,
     move,
     pin: () => {
-      fitted = false
+      mode = 'manual'
     },
     reset: () => {
-      fitted = true
+      mode = 'initial'
     },
   }
 }

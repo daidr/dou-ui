@@ -232,6 +232,32 @@ describe('DouMindMap', () => {
       expect(clearance()).toBeGreaterThanOrEqual(8)
     },
   )
+  it('retains a searched title across layouts when zoom clips only its toggle', async () => {
+    sizedViewport()
+    const tree = chain()
+    tree.children.unshift({ id: 'first', label: '首项' })
+    const wrapper = setup({ data: tree, collapsedKeys: ['4'] })
+    const input = wrapper.get('input')
+    await input.setValue('中间层')
+    await input.trigger('keydown', { key: 'Enter', shiftKey: true })
+    const item = wrapper.get<HTMLElement>('[data-id="4"]').element
+    const toggle = item.querySelector<HTMLElement>('.dou-mind-map__toggle')!
+    const zoom = wrapper.get<HTMLButtonElement>('[title="放大"]')
+    zoom.element.focus()
+    await zoom.trigger('click')
+    const before = bounds(item)
+    expect(before.scale).toBe(1.25)
+    expectVisible(item)
+    expect(before.left + toggle.offsetLeft * before.scale).toBeLessThan(0)
+
+    await wrapper.setProps({ layout: 'right' })
+    expect(wrapper.get('.is-current').element).toBe(item)
+    expect(document.activeElement).toBe(zoom.element)
+    expectVisible(item)
+    const after = bounds(item)
+    expect(after.left + (toggle.offsetLeft + toggle.offsetWidth) * after.scale).toBeLessThan(375)
+    expect(wrapper.emitted('update:collapsedKeys')).toBeUndefined()
+  })
   it('preserves the panned reading position across a small resize and equivalent refresh', async () => {
     const resize = sizedViewport()
     const wrapper = setup({ data: chain() })

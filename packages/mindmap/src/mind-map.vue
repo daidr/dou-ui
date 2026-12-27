@@ -73,7 +73,7 @@ const {
   transform,
   scale,
   fitView,
-  isInView,
+  isTitleInView,
   reveal,
   zoom,
   wheel,
@@ -91,7 +91,7 @@ watch(
     reset()
     const focused = scene.value?.contains(document.activeElement)
     const id = active.value
-    const result = matches.value[cursor.value]?.node.id === id && isInView(id)
+    const result = matches.value[cursor.value]?.node.id === id && isTitleInView(id)
     if (focused || result) restore = { id, focus: false, readable: result }
   },
 )

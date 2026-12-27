@@ -81,8 +81,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     return false
   }
 
-  function isInView(id: string) {
-    const box = targetBox(id)
+  function isTitleInView(id: string) {
+    const box = drawing.value?.boxes.get(id)
     return !!box && contains(box)
   }
 
@@ -90,7 +90,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (!scene.value || !viewport.value) return
     const before = drawing.value?.boxes.get(active.value)
     // Panning can leave the keyboard tab stop outside the area being read.
-    const wasVisible = isInView(active.value)
+    const target = targetBox(active.value)
+    const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
     const resized = width !== clientWidth || height !== clientHeight
     width = clientWidth
@@ -207,7 +208,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     transform,
     scale,
     fitView,
-    isInView,
+    isTitleInView,
     reveal,
     zoom,
     wheel,

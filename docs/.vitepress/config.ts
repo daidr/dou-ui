@@ -156,6 +156,7 @@ const mindmapSidebar = ecosystem('思维导图', [
   { text: '介绍', link: '/mindmap/' },
   { text: '布局与折叠', link: '/mindmap/layout' },
   { text: '搜索与定位', link: '/mindmap/search' },
+  { text: '工具栏', link: '/mindmap/toolbar' },
   { text: '外观与文案', link: '/mindmap/theme' },
 ])
 

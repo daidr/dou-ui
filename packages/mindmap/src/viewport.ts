@@ -6,6 +6,7 @@ function center(box: Box) {
 }
 
 export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
+  const tools = ref<HTMLElement>()
   const viewport = ref<HTMLElement>()
   const scene = ref<HTMLElement>()
   const drawing = shallowRef<ReturnType<typeof arrange>>()
@@ -16,6 +17,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   let mode: 'initial' | 'fit' | 'manual' = 'initial'
   let width = 0
   let height = 0
+  // Panning uses the whole canvas. Fitting and navigation keep titles below
+  // the floating controls, including a wrapped or custom toolbar.
+  let inset = 0
   // Signed horizontal overhang, measured before scene scaling. Focus can
   // show the toggle even when an expanded parent isn't hovered yet.
   const toggles = new Map<string, number>()
@@ -28,7 +32,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     scale.value = Math.min(
       1,
       Math.max(1, el.clientWidth - 64) / map.width,
-      Math.max(1, el.clientHeight - 64) / map.height,
+      Math.max(1, height - inset - 64) / map.height,
     )
     const target =
       initial && scale.value < 0.8
@@ -36,7 +40,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
         : { x: map.left + map.width / 2, y: map.top + map.height / 2 }
     if (initial) scale.value = Math.max(0.8, scale.value)
     x.value = el.clientWidth / 2 - target.x * scale.value
-    y.value = el.clientHeight / 2 - target.y * scale.value
+    y.value = (height + inset) / 2 - target.y * scale.value
   }
 
   function fitView() {
@@ -58,7 +62,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     return (
       left >= margin &&
       left + box.width * z <= width - margin &&
-      top >= margin &&
+      top >= inset + margin &&
       top + box.height * z <= height - margin
     )
   }
@@ -71,10 +75,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       const left = x.value + box.x * z
       const top = y.value + box.y * z
       const visibleWidth = Math.min(width, left + box.width * z) - Math.max(0, left)
-      const visibleHeight = Math.min(height, top + box.height * z) - Math.max(0, top)
+      const visibleHeight = Math.min(height, top + box.height * z) - Math.max(inset, top)
       if (
         visibleWidth >= Math.min(width, box.width * z) / 2 &&
-        visibleHeight >= Math.min(height, box.height * z) / 2
+        visibleHeight >= Math.min(height - inset, box.height * z) / 2
       )
         return true
     }
@@ -93,7 +97,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const target = targetBox(active.value)
     const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
-    const resized = width !== clientWidth || height !== clientHeight
+    const nextInset = tools.value?.offsetHeight ?? 0
+    const resized = width !== clientWidth || height !== clientHeight || inset !== nextInset
+    inset = nextInset
     width = clientWidth
     height = clientHeight
     const sizes = new Map<string, { width: number; height: number }>()
@@ -126,6 +132,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (!viewport.value || !scene.value) return
     observer?.disconnect()
     observer?.observe(viewport.value)
+    if (tools.value) observer?.observe(tools.value)
     for (const el of scene.value.querySelectorAll('[role="treeitem"]')) observer?.observe(el)
     measure()
   }
@@ -133,7 +140,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (typeof ResizeObserver !== 'undefined') observer = new ResizeObserver(measure)
     refresh()
   })
-  watch(visible, refresh, { flush: 'post' })
+  watch([visible, tools], refresh, { flush: 'post' })
   onBeforeUnmount(() => observer?.disconnect())
 
   function reveal(id: string, readable: boolean) {
@@ -141,8 +148,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const box = targetBox(id)
     const el = viewport.value
     if (!map || !box || !el) return
-    const { clientWidth: w, clientHeight: h } = el
-    if (!w || !h) return
+    const w = el.clientWidth
+    const h = el.clientHeight - inset
+    if (!w || h <= 0) return
     const z = scale.value
     mode = 'manual'
     if ((!readable || z >= 0.85) && contains(box, 8)) return
@@ -164,14 +172,11 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const left = Math.min(map.left, box.x)
     const right = Math.max(map.left + map.width, box.x + box.width)
     x.value = offset(w, left, right - left, center(box).x)
-    y.value = offset(h, map.top, map.height, center(box).y)
+    y.value = inset + offset(h, map.top, map.height, center(box).y)
   }
 
-  function zoom(
-    factor: number,
-    px = viewport.value!.clientWidth / 2,
-    py = viewport.value!.clientHeight / 2,
-  ) {
+  function zoom(factor: number, px = width / 2, py = (height + inset) / 2) {
+    if (!viewport.value) return
     const z = Math.max(Math.min(0.1, scale.value), Math.min(3, scale.value * factor))
     x.value = px - ((px - x.value) * z) / scale.value
     y.value = py - ((py - y.value) * z) / scale.value
@@ -202,6 +207,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     y.value = event.clientY - drag.value.y
   }
   return {
+    tools,
     viewport,
     scene,
     drawing,

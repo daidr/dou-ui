@@ -11,11 +11,16 @@ export interface MindMapMessages {
   collapse: string
 }
 
+export interface MindMapToolbarOptions {
+  search?: boolean
+  zoom?: boolean
+}
+
 export interface MindMapProps {
   data: MindMapNode
   layout?: MindMapLayout
   collapsedKeys?: readonly string[]
-  toolbar?: boolean
+  toolbar?: boolean | MindMapToolbarOptions
   messages?: Partial<MindMapMessages>
 }
 
@@ -25,6 +30,19 @@ export interface MindMapEmits {
 }
 
 export interface MindMapExpose {
+  readonly query: string
+  readonly currentResult: number
+  readonly resultCount: number
+  readonly scale: number
+  search(query: string): void
+  nextResult(): void
+  previousResult(): void
+  zoomIn(): void
+  zoomOut(): void
   fitView(): void
   focusNode(id: string): Promise<boolean>
+}
+
+export interface MindMapSlots {
+  toolbar?(props: MindMapExpose): unknown
 }

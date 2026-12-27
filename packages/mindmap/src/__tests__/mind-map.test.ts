@@ -42,7 +42,12 @@ function sizedViewport(width = 375, height = 400) {
     if (!this.classList.contains('dou-mind-map__toggle')) return 0
     return this.parentElement?.classList.contains('is-left') ? -27 : 107
   })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(36)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.classList.contains('dou-mind-map__tools')) return parseFloat(this.style.height) || 44
+    return 36
+  })
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height)
   let measure: () => void
@@ -110,6 +115,96 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
+  it('switches built-in groups independently without resetting a search', async () => {
+    const wrapper = setup({ toolbar: { zoom: false } })
+    expect(wrapper.find('[title="放大"]').exists()).toBe(false)
+    await wrapper.get('input').setValue('笔记')
+    await wrapper.setProps({ toolbar: { search: false } })
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('[title="放大"]').exists()).toBe(true)
+    await wrapper.setProps({ toolbar: { zoom: false, search: false } })
+    expect(wrapper.find('.dou-mind-map__tools').exists()).toBe(false)
+    await wrapper.setProps({ toolbar: true })
+    expect(wrapper.get('input').element.value).toBe('笔记')
+    expect(wrapper.text()).toContain('1/2')
+  })
+  it('shares reactive search and zoom controls between a scoped slot and a parent ref', async () => {
+    sizedViewport(1200, 600)
+    const map = shallowRef<MindMapExpose>()
+    const enabled = shallowRef(true)
+    const wrapper = mount({
+      render: () =>
+        h(
+          DouMindMap,
+          { data, ref: map, toolbar: enabled.value },
+          {
+            toolbar: (api: MindMapExpose) =>
+              h(
+                'button',
+                { class: 'custom', onClick: api.nextResult },
+                `${api.query} ${api.currentResult}/${api.resultCount} ${api.scale}`,
+              ),
+          },
+        ),
+    })
+    await nextTick()
+    expect(wrapper.find('input').exists()).toBe(false)
+    const api = map.value!
+    api.search('笔记')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.get('.custom').text()).toBe('笔记 1/2 1')
+    await wrapper.get('.custom').trigger('click')
+    expect(api.currentResult).toBe(2)
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ba')
+    api.zoomIn()
+    await nextTick()
+    expect(wrapper.get('.custom').text()).toBe('笔记 2/2 1.25')
+    enabled.value = false
+    await nextTick()
+    expect(wrapper.find('.dou-mind-map__tools').exists()).toBe(false)
+    api.zoomOut()
+    expect(api.scale).toBe(1)
+    api.previousResult()
+    await nextTick()
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('aa')
+    api.search('')
+    await nextTick()
+    expect([api.query, api.currentResult, api.resultCount]).toEqual(['', 0, 0])
+  })
+  it('keeps fitted and located topics clear of floating controls as their height changes', async () => {
+    const resize = sizedViewport(750, 340)
+    const tree = {
+      id: 'top',
+      label: '目录',
+      children: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: `主题${i}` })),
+    }
+    const wrapper = setup({ data: tree, layout: 'right' })
+    const first = wrapper.get<HTMLElement>('[data-id="0"]').element
+    const tools = wrapper.get<HTMLElement>('.dou-mind-map__tools').element
+    await wrapper.get('[title="适应窗口"]').trigger('click')
+    const before = bounds(first)
+    expect(before.top).toBeGreaterThanOrEqual(44)
+    tools.style.height = '96px'
+    await resize(750)
+    expect(bounds(first).scale).toBeLessThan(before.scale)
+    for (const item of wrapper.findAll<HTMLElement>('[role=treeitem]')) {
+      expectVisible(item.element)
+      expect(bounds(item.element).top).toBeGreaterThanOrEqual(96)
+    }
+    await wrapper.get('input').setValue('主题0')
+    await nextTick()
+    expect(bounds(first).scale).toBe(1)
+    expect(bounds(first).top).toBeGreaterThanOrEqual(96)
+    tools.style.height = '150px'
+    await resize(750)
+    expect(bounds(first).top).toBeGreaterThanOrEqual(150)
+    await wrapper.setProps({ toolbar: false })
+    const api = wrapper.vm as unknown as MindMapExpose
+    api.fitView()
+    await nextTick()
+    expect(bounds(first).scale).toBeGreaterThan(before.scale)
+  })
   it('renders without measuring during SSR', async () => {
     const html = await renderToString(h(DouMindMap, { data, collapsedKeys: ['a'], toolbar: false }))
     expect(html).toContain('调研笔记')

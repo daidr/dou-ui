@@ -11,11 +11,18 @@ import {
 } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
 import { useViewport } from './viewport'
-import type { MindMapProps, MindMapEmits, MindMapExpose } from './types'
+import type { MindMapProps, MindMapEmits, MindMapExpose, MindMapSlots } from './types'
 
 defineOptions({ name: 'DouMindMap' })
 const props = withDefaults(defineProps<MindMapProps>(), { layout: 'both', toolbar: true })
 const emit = defineEmits<MindMapEmits>()
+const slots = defineSlots<MindMapSlots>()
+const showSearch = computed(
+  () => props.toolbar === true || (props.toolbar && props.toolbar.search !== false),
+)
+const showZoom = computed(
+  () => props.toolbar === true || (props.toolbar && props.toolbar.zoom !== false),
+)
 const { locale } = useLocale()
 const messages = computed(() => ({
   ...(locale.value.name === 'zh-TW'
@@ -68,6 +75,7 @@ const active = ref(props.data.id)
 const focusRing = ref<string>()
 const pendingSearch = ref<string>()
 const {
+  tools,
   viewport,
   scene,
   drawing,
@@ -256,44 +264,80 @@ function style(item: Topic) {
     '--branch': `var(--dou-mind-map-${(item.branch % 6) + 1})`,
   }
 }
-defineExpose<MindMapExpose>({ fitView, focusNode })
+const api: MindMapExpose = {
+  get query() {
+    return query.value
+  },
+  get currentResult() {
+    return matches.value.length ? cursor.value + 1 : 0
+  },
+  get resultCount() {
+    return matches.value.length
+  },
+  get scale() {
+    return scale.value
+  },
+  search(value) {
+    query.value = value
+  },
+  nextResult: () => step(1),
+  previousResult: () => step(-1),
+  zoomIn: () => zoom(1.25),
+  zoomOut: () => zoom(0.8),
+  fitView,
+  focusNode,
+}
+defineExpose<MindMapExpose>(api)
 </script>
 
 <template>
   <div class="dou-mind-map">
-    <div v-if="toolbar" class="dou-mind-map__tools">
-      <div class="dou-mind-map__search">
-        <SearchIcon />
-        <input
-          v-model="query"
-          type="search"
-          :aria-label="messages.search"
-          :placeholder="messages.search"
-          @keydown.enter="onEnter"
-        />
-        <span aria-live="polite">{{
-          term ? `${matches.length ? cursor + 1 : 0}/${matches.length}` : ''
-        }}</span>
-        <template v-if="term">
-          <button
-            type="button"
-            :disabled="!matches.length"
-            :title="messages.previous"
-            @click="step(-1)"
-          >
-            <ChevronUpIcon />
+    <div
+      v-if="toolbar && (slots.toolbar || showSearch || showZoom)"
+      ref="tools"
+      class="dou-mind-map__tools"
+    >
+      <slot name="toolbar" v-bind="api">
+        <div v-if="showSearch" class="dou-mind-map__search">
+          <SearchIcon />
+          <input
+            v-model="query"
+            type="search"
+            :aria-label="messages.search"
+            :placeholder="messages.search"
+            @keydown.enter="onEnter"
+          />
+          <span aria-live="polite">{{
+            term ? `${api.currentResult}/${api.resultCount}` : ''
+          }}</span>
+          <template v-if="term">
+            <button
+              type="button"
+              :disabled="!matches.length"
+              :title="messages.previous"
+              @click="api.previousResult"
+            >
+              <ChevronUpIcon />
+            </button>
+            <button
+              type="button"
+              :disabled="!matches.length"
+              :title="messages.next"
+              @click="api.nextResult"
+            >
+              <ChevronDownIcon />
+            </button>
+          </template>
+        </div>
+        <div v-if="showZoom" class="dou-mind-map__zoom">
+          <button type="button" :title="messages.zoomOut" @click="api.zoomOut">
+            <MinusIcon />
           </button>
-          <button type="button" :disabled="!matches.length" :title="messages.next" @click="step(1)">
-            <ChevronDownIcon />
-          </button>
-        </template>
-      </div>
-      <div class="dou-mind-map__zoom">
-        <button type="button" :title="messages.zoomOut" @click="zoom(0.8)"><MinusIcon /></button>
-        <span>{{ Math.round(scale * 100) }}%</span>
-        <button type="button" :title="messages.zoomIn" @click="zoom(1.25)"><PlusIcon /></button>
-        <button type="button" :title="messages.fit" @click="fitView"><FitToScreenIcon /></button>
-      </div>
+          <span>{{ Math.round(scale * 100) }}%</span>
+          <button type="button" :title="messages.zoomIn" @click="api.zoomIn"><PlusIcon /></button>
+          <button type="button" :title="messages.fit" @click="fitView"><FitToScreenIcon /></button>
+        </div>
+      </slot>
     </div>
     <div
       ref="viewport"

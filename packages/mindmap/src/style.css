@@ -29,14 +29,22 @@
     flex-wrap: wrap;
   }
   .dou-mind-map__tools {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    pointer-events: none;
     justify-content: space-between;
     font-size: 13px;
     line-height: 1.5;
-    padding: 10px;
+    padding: 10px 10px 0;
     font-variant-numeric: tabular-nums;
     color: var(--dou-color-text-secondary, #55677b);
   }
-  .dou-mind-map__tools button,
+  .dou-mind-map__tools > * {
+    pointer-events: auto;
+    max-width: 100%;
+  }
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) button,
   .dou-mind-map__search input {
     color: inherit;
     font: inherit;
@@ -47,18 +55,27 @@
   }
   .dou-mind-map__search,
   .dou-mind-map__zoom {
+    box-sizing: border-box;
+    background: var(--dou-mind-map-bg);
+    box-shadow: 0 2px 8px #13233a14;
     border: 1px solid var(--dou-color-border, #e1e6ed);
     padding: 2px;
     border-radius: 9px;
   }
   .dou-mind-map__search {
+    flex: 1 1 9em;
+    max-width: fit-content;
+    min-width: 0;
     padding-left: 9px;
     gap: 2px;
+  }
+  .dou-mind-map__search:has(button) {
+    flex-basis: 15em;
   }
   .dou-mind-map__search input {
     width: 9em;
     min-width: 4em;
-    flex: 1;
+    flex: 1 1 0;
     padding: 0 5px;
     height: 28px;
     color: var(--dou-mind-map-text);
@@ -70,7 +87,7 @@
     text-align: center;
     min-width: 3em;
   }
-  .dou-mind-map__tools button {
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) button {
     cursor: pointer;
     display: grid;
     place-items: center;
@@ -78,17 +95,17 @@
     height: 28px;
     border-radius: 6px;
   }
-  .dou-mind-map__tools button:disabled {
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:disabled {
     opacity: 0.4;
     cursor: default;
   }
-  .dou-mind-map__tools svg {
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) svg {
     font-size: 16px;
   }
-  .dou-mind-map__tools button:hover:not(:disabled) {
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:hover:not(:disabled) {
     background: color-mix(in srgb, currentColor 8%, transparent);
   }
-  .dou-mind-map__tools button:focus-visible,
+  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:focus-visible,
   .dou-mind-map__search:has(input:focus) {
     outline: 2px solid var(--ring);
   }

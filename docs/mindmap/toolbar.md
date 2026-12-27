@@ -1,0 +1,69 @@
+---
+wide: true
+---
+
+# 工具栏
+
+搜索框悬浮在导图左上角，缩放控件在右上角。拖动两组控件之间的空白处可以平移导图。定位主题和适应窗口时，导图会为工具栏留出空间。
+
+## 选择显示的控件
+
+用 `toolbar` 控制工具栏。试试切换到「仅搜索」，再切换到「隐藏」。
+
+<DocDemo src="mindmap/toolbar" />
+
+| `toolbar`           | 显示内容                       |
+| ------------------- | ------------------------------ |
+| `true`（默认）      | 搜索和缩放                     |
+| `{ zoom: false }`   | 仅搜索                         |
+| `{ search: false }` | 仅缩放和适应窗口               |
+| `false`             | 隐藏整个工具栏，包括自定义内容 |
+
+切换控件时会保留搜索词、匹配结果和折叠状态。调用 `search('')` 可以清空搜索。
+
+## 自定义工具栏
+
+用 `#toolbar` 替换内置控件。点击「查找评审」后，再点击「下一项」切换结果。右侧的百分比会跟随缩放变化。
+
+<DocDemo src="mindmap/custom-toolbar" />
+
+插槽接收[实例方法和只读状态](./#mindmap-exposes)。`search` 和 `zoom` 两个分组开关只控制内置控件。自定义按钮的显示条件由插槽内容决定。
+
+## 从导图外部操作
+
+把 `toolbar` 设为 `false`，通过模板引用调用同一组方法，就能把搜索和缩放操作放在页面已有的工具栏中。
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import { DouMindMap, type MindMapExpose } from '@dou-ui/mindmap'
+
+const map = ref<MindMapExpose>()
+const data = {
+  id: 'root',
+  label: '项目计划',
+  children: [
+    { id: 'design', label: '设计评审' },
+    { id: 'code', label: '代码评审' },
+  ],
+}
+</script>
+
+<template>
+  <button type="button" @click="map?.search('评审')">查找评审</button>
+  <button type="button" @click="map?.nextResult()">下一项</button>
+  <button type="button" @click="map?.zoomIn()">放大</button>
+  <DouMindMap ref="map" :data="data" :toolbar="false" />
+</template>
+```
+
+::: details 按需引入示例样式
+按需使用时，在入口文件中引入导图和示例控件的样式。
+
+```ts
+import '@dou-ui/mindmap/style'
+import 'dou-ui/components/segmented-control/style'
+import 'dou-ui/components/button/style'
+```
+
+:::

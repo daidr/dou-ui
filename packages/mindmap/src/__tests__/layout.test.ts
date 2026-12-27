@@ -77,6 +77,23 @@ describe('mind map layout', () => {
     expect(topics[0]!.children.map((t) => t.side)).toEqual([1, -1, -1])
     expect(topics.filter((t) => t.depth > 1).every((t) => t.side === t.parent!.side)).toBe(true)
   })
+  it('shares one origin per side and extends curves through the full title width', () => {
+    const topics = indexTree(tree(), 'both')
+    const sizes = new Map(topics.map(({ node }, i) => [node.id, { width: 75 + i, height: 36 }]))
+    const { links, boxes } = arrange(topics, sizes)
+    for (const { child, d, underline } of links) {
+      const parent = child.parent!
+      const from = boxes.get(parent.node.id)!
+      const to = boxes.get(child.node.id)!
+      const startX = child.side === 1 ? from.x + from.width : from.x
+      const startY = from.y + (parent.depth < 2 ? from.height / 2 : from.height - 1)
+      expect(d.startsWith(`M${startX} ${startY} C`)).toBe(true)
+      const edge = child.side === 1 ? to.x : to.x + to.width
+      const endY = to.y + (child.depth === 1 ? to.height / 2 : to.height - 1)
+      expect(d.endsWith(` ${edge} ${endY}`)).toBe(true)
+      expect(underline).toBe(child.depth === 1 ? '' : `h${child.side * to.width}`)
+    }
+  })
   it('rejects duplicate ids before measuring', () => {
     expect(() =>
       indexTree({ id: 'a', label: '根', children: [{ id: 'a', label: '子' }] }, 'both'),

@@ -128,6 +128,29 @@ describe('DouMindMap', () => {
     expect(toggle.getComponent({ name: 'PlusIcon' }).element.tagName).toBe('svg')
     expect(root.text()).toBe(data.label)
   })
+  it('extends the curves under plain text but not under search or keyboard highlights', async () => {
+    sizedViewport()
+    const wrapper = setup()
+    const lines = () =>
+      wrapper
+        .findAll('.dou-mind-map__links path')
+        .filter((path) => path.attributes('d')?.includes('h'))
+    await nextTick()
+    expect(lines()).toHaveLength(3)
+    await wrapper.get('input').setValue('笔记')
+    expect(lines()).toHaveLength(1)
+    const topic = wrapper.get<HTMLElement>('[data-id=ab]').element
+    const matches = topic.matches.bind(topic)
+    vi.spyOn(topic, 'matches').mockImplementation(
+      (selector) => selector === ':focus-visible' || matches(selector),
+    )
+    topic.focus()
+    await nextTick()
+    expect(lines()).toHaveLength(0)
+    topic.blur()
+    await wrapper.get('input').setValue('')
+    expect(lines()).toHaveLength(3)
+  })
   it('pins a nested topic when controlled siblings reflow and data is cloned', async () => {
     sizedViewport(1200, 700)
     const tree = { id: 'top', label: '目录', children: [data] }

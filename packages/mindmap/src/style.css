@@ -161,6 +161,14 @@
     stroke-linecap: round;
     pointer-events: none;
   }
+  .dou-mind-map__links path {
+    stroke: color-mix(in srgb, var(--branch) 65%, var(--dou-mind-map-bg));
+    stroke-width: 2;
+  }
+  .dou-mind-map__links .is-main {
+    stroke: color-mix(in srgb, var(--branch) 90%, var(--dou-mind-map-bg));
+    stroke-width: 4.5;
+  }
   .dou-mind-map__topic {
     position: absolute;
     box-sizing: border-box;
@@ -179,14 +187,6 @@
     overflow-wrap: anywhere;
     text-wrap: balance;
     border-radius: 0;
-  }
-  /* Only unboxed topics extend their incoming curve under the text. */
-  .dou-mind-map__topic:not(.is-root, .is-branch, .is-match, :focus-visible)::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0;
-    height: 1.5px;
-    background: color-mix(in srgb, var(--branch) 62%, transparent);
   }
   .dou-mind-map__topic.is-parent {
     font-weight: 600;

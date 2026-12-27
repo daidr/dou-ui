@@ -80,7 +80,7 @@ export interface Box extends Size {
 }
 export function arrange(topics: Topic[], sizes: Map<string, Size>) {
   const boxes = new Map<string, Box>()
-  const links: { branch: number; depth: number; d: string }[] = []
+  const links: { child: Topic; d: string; underline: string }[] = []
   const heights = new Map<Topic, number>()
   const root = topics[0]!
   let left = 0,
@@ -123,15 +123,15 @@ export function arrange(topics: Topic[], sizes: Map<string, Size>) {
         side *
         (item.depth === 0 ? 102 + Math.min(72, 9 * group.length) : item.depth === 1 ? 66 : 48)
       const to = from + distance
-      for (const [index, child] of group.entries()) {
+      const y1 = item.depth < 2 ? center : y + height - 1
+      for (const child of group) {
         const h = heights.get(child)!
         const mid = cursor + h / 2
-        const spread =
-          (index - (group.length - 1) / 2) * Math.min(8, (height * 0.56) / group.length)
-        const y1 = item.depth < 2 ? center + spread : y + height - 1
-        const y2 = child.depth < 2 ? mid : mid + sizes.get(child.node.id)!.height / 2 - 1
+        const size = sizes.get(child.node.id)!
+        const y2 = child.depth < 2 ? mid : mid + size.height / 2 - 1
         const d = `M${from} ${y1} C${from + distance * 0.48} ${y1} ${to - distance * 0.55} ${y2} ${to} ${y2}`
-        links.push({ d, branch: child.branch, depth: child.depth })
+        // The horizontal segment shares the curve's tangent, stroke and scale.
+        links.push({ child, d, underline: child.depth < 2 ? '' : `h${side * size.width}` })
         stack.push({ item: child, start: to, center: mid })
         cursor += h + gap(item)
       }

@@ -65,6 +65,7 @@ const visible = computed(() => {
   })
 })
 const active = ref(props.data.id)
+const focusRing = ref<string>()
 const pendingSearch = ref<string>()
 const {
   viewport,
@@ -133,7 +134,10 @@ function focusActive() {
 function handleFocus(item: Topic, event: FocusEvent) {
   pendingSearch.value = undefined
   active.value = item.node.id
-  if ((event.target as Element).matches(':focus-visible')) reveal(active.value, false)
+  if ((event.target as Element).matches(':focus-visible')) {
+    focusRing.value = active.value
+    reveal(active.value, false)
+  }
 }
 function activate(item: Topic) {
   pendingSearch.value = undefined
@@ -303,12 +307,11 @@ defineExpose<MindMapExpose>({ fitView, focusNode })
       >
         <svg class="dou-mind-map__links" aria-hidden="true">
           <path
-            v-for="(link, i) in drawing?.links"
-            :key="i"
-            :d="link.d"
-            :stroke="`var(--dou-mind-map-${(link.branch % 6) + 1})`"
-            :stroke-width="link.depth === 1 ? 4.5 : link.depth === 2 ? 2.2 : 1.5"
-            :opacity="link.depth === 1 ? 0.9 : 0.65"
+            v-for="{ child, d, underline } in drawing?.links"
+            :key="child.node.id"
+            :d="matched.has(child) || focusRing === child.node.id ? d : d + underline"
+            :style="{ '--branch': `var(--dou-mind-map-${(child.branch % 6) + 1})` }"
+            :class="{ 'is-main': child.depth === 1 }"
           />
         </svg>
         <button
@@ -341,6 +344,7 @@ defineExpose<MindMapExpose>({ fitView, focusNode })
           :style="style(item)"
           @click="activate(item)"
           @focus="handleFocus(item, $event)"
+          @blur="focusRing = undefined"
           @keydown="keydown($event, item, i)"
         >
           {{ item.node.label }}

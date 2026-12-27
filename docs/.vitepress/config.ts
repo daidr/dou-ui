@@ -152,7 +152,12 @@ const chartSidebar = ecosystem('图表', [
   { text: '导出与服务端渲染', link: '/chart/export' },
   { text: '自定义系列', link: '/chart/custom' },
 ])
-const mindmapSidebar = ecosystem('思维导图', [{ text: '思维导图', link: '/mindmap/' }])
+const mindmapSidebar = ecosystem('思维导图', [
+  { text: '介绍', link: '/mindmap/' },
+  { text: '布局与折叠', link: '/mindmap/layout' },
+  { text: '搜索与定位', link: '/mindmap/search' },
+  { text: '外观与文案', link: '/mindmap/theme' },
+])
 
 const pivotSidebar = ecosystem('数据透视', [
   { text: '介绍', link: '/pivot/' },

@@ -75,6 +75,8 @@ const empty = computed(() => !board.value.nodes.length)
 
 /* the fullscreen editor */
 const open = shallowRef(false)
+// A comment can reopen the dialog before its leave transition destroys the old editor.
+const session = shallowRef(0)
 /** The fullscreen editor is in place (its dialog done opening). */
 const opened = shallowRef(false)
 watch(open, (value) => {
@@ -213,7 +215,8 @@ watch(shown, () => void nextTick(refit))
 watch(height, () => void nextTick(refit))
 
 function openEditor() {
-  if (!props.editable && empty.value) return
+  if (open.value || (!props.editable && empty.value)) return
+  session.value++
   steps.undo = 0
   steps.redo = 0
   pending = null
@@ -619,6 +622,7 @@ function resetHeight() {
     >
       <div ref="canvas" class="dou-editor-board__editor" data-editor-control>
         <DouFlowEditor
+          :key="session"
           ref="full"
           :model-value="board"
           v-bind="settings.editorProps"

@@ -954,13 +954,14 @@ describe('comments on the nodes and edges', () => {
     threads: CommentThread[] = [],
     readonly = false,
     onAction?: (action: CommentAction) => void,
+    whiteboard?: WhiteboardBlockOptions,
   ) {
     const value = ref<EditorDocument<PartialBlock>>({ version: 1, blocks })
     const comments = ref(threads)
     const active = ref<string | null>(null)
     const actions: CommentAction[] = []
     const editor = ref<EditorExpose>()
-    const extensions = [editorKit(), whiteboardBlock()]
+    const extensions = [editorKit(), whiteboardBlock(whiteboard)]
     const wrapper = mount(
       defineComponent(
         () => () =>
@@ -1092,6 +1093,31 @@ describe('comments on the nodes and edges', () => {
     ;(dialog.vnode.props!.onClose as () => void)()
     await nextTick()
     expect(active.value).toBeNull()
+  })
+
+  it('restores the default tool when a comment reopens a closing board', async () => {
+    const { active, openBoard } = await withComments(
+      commented({ comments: ['t1'] }),
+      [thread('t1')],
+      false,
+      undefined,
+      { defaultTool: 'hand' },
+    )
+    await openBoard()
+    const { root } = fullscreen()!
+    expect(root.dataset.boardTool).toBe('hand')
+    root
+      .querySelector<HTMLButtonElement>('.dou-whiteboard-toolbar__button[aria-label="选择"]')!
+      .click()
+    await nextTick()
+    expect(root.dataset.boardTool).toBe('select')
+    document.querySelector<HTMLButtonElement>('.dou-dialog__close')!.click()
+    await nextTick()
+    // No after-leave yet: the dialog still contains the previous editor.
+    expect(root.isConnected).toBe(true)
+    active.value = 't1'
+    await flushBoard()
+    expect(fullscreen()!.root.dataset.boardTool).toBe('hand')
   })
 
   it('keeps a thread through undo and redo of the board’s changes', async () => {

@@ -114,6 +114,23 @@ function setup(
 }
 
 describe('whiteboard tools', () => {
+  it('keeps the chosen tool when another extension causes setup to run again', async () => {
+    const extensions = markRaw([flowKit(), whiteboardKit({ defaultTool: 'hand' })])
+    const wrapper = mount(DouFlowEditor, {
+      props: { modelValue: { version: 1, nodes: [], edges: [] }, extensions },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.trigger('keydown', { key: 'v' })
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+    const setupOther = vi.fn<() => void>()
+    const other = defineFlowExtension({ name: 'other', setup: setupOther })
+    await wrapper.setProps({ extensions: markRaw([...extensions, other]) })
+    expect(setupOther).toHaveBeenCalledOnce()
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+  })
+
   it('prefers a shared tool over the default and falls back when a tool is unavailable', async () => {
     const tool = ref<WhiteboardTool>('hand')
     const wrapper = mount(DouFlowEditor, {

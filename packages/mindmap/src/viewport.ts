@@ -20,6 +20,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   // Panning uses the whole canvas. Fitting and navigation keep titles below
   // the floating controls, including a wrapped or custom toolbar.
   let inset = 0
+  let lastInset: number | undefined
+  let priorInset: number | undefined
   // Signed horizontal overhang, measured before scene scaling. Focus can
   // show the toggle even when an expanded parent isn't hovered yet.
   const toggles = new Map<string, number>()
@@ -29,21 +31,30 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const el = viewport.value
     const map = drawing.value
     if (!el || !map || !el.clientWidth || !el.clientHeight) return
-    scale.value = Math.min(
+    const fullScale = Math.min(
       1,
       Math.max(1, el.clientWidth - 64) / map.width,
       Math.max(1, height - inset - 64) / map.height,
     )
+    const next = initial ? Math.max(0.8, fullScale) : fullScale
+    // A shorter percentage may undo the wrap that caused the smaller fit.
+    // Stop only on a repeated short → tall → short cycle, not the first shrink.
+    const wrapsAgain = next > scale.value && priorInset === inset && (lastInset ?? 0) > inset
+    if (next !== scale.value && !wrapsAgain) {
+      priorInset = lastInset
+      lastInset = inset
+      scale.value = next
+    }
     const target =
-      initial && scale.value < 0.8
+      initial && fullScale < 0.8
         ? center(map.boxes.get(visible.value[0]!.node.id)!)
         : { x: map.left + map.width / 2, y: map.top + map.height / 2 }
-    if (initial) scale.value = Math.max(0.8, scale.value)
     x.value = el.clientWidth / 2 - target.x * scale.value
     y.value = (height + inset) / 2 - target.y * scale.value
   }
 
   function fitView() {
+    if (mode === 'manual') priorInset = lastInset = undefined
     mode = 'fit'
     fit(false)
   }
@@ -98,6 +109,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
     const nextInset = tools.value?.offsetHeight ?? 0
+    if (width !== clientWidth || height !== clientHeight || !nextInset)
+      priorInset = lastInset = undefined
     const resized = width !== clientWidth || height !== clientHeight || inset !== nextInset
     inset = nextInset
     width = clientWidth
@@ -114,7 +127,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
         toggles.set(id, left < 0 ? left : Math.max(0, left + toggle.offsetWidth - size.width))
       }
     }
-    drawing.value = arrange(visible.value, sizes)
+    const layout = arrange(visible.value, sizes)
+    if (drawing.value?.width !== layout.width || drawing.value.height !== layout.height)
+      priorInset = lastInset = undefined
+    drawing.value = layout
     const after = drawing.value.boxes.get(active.value)
     if (mode !== 'manual') fit(mode === 'initial')
     else if (!before || !after) fitView()
@@ -147,13 +163,13 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const map = drawing.value
     const box = targetBox(id)
     const el = viewport.value
-    if (!map || !box || !el) return
+    if (!map || !box || !el || !box.width || !box.height) return false
     const w = el.clientWidth
     const h = el.clientHeight - inset
-    if (!w || h <= 0) return
+    if (!w || h <= 0 || !width || !height) return false
     const z = scale.value
     mode = 'manual'
-    if ((!readable || z >= 0.85) && contains(box, 8)) return
+    if ((!readable || z >= 0.85) && contains(box, 8)) return true
     scale.value = Math.min(
       readable ? Math.max(1, z) : z,
       Math.max(1, w - 40) / box.width,
@@ -173,6 +189,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const right = Math.max(map.left + map.width, box.x + box.width)
     x.value = offset(w, left, right - left, center(box).x)
     y.value = inset + offset(h, map.top, map.height, center(box).y)
+    return true
   }
 
   function zoom(factor: number, px = width / 2, py = (height + inset) / 2) {

@@ -40,6 +40,9 @@
     font-variant-numeric: tabular-nums;
     color: var(--dou-color-text-secondary, #55677b);
   }
+  .dou-mind-map__tools:empty {
+    display: none;
+  }
   .dou-mind-map__tools > * {
     pointer-events: auto;
     max-width: 100%;

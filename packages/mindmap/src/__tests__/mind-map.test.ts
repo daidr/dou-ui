@@ -1,5 +1,5 @@
 import { mount, enableAutoUnmount } from '@vue/test-utils'
-import { nextTick, h, shallowRef } from 'vue'
+import { nextTick, h, shallowRef, createCommentVNode } from 'vue'
 import { DouConfigProvider, en, zhCN, zhTW } from 'dou-ui'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -115,6 +115,112 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
+  it('stabilizes fitting when the percentage wraps only at 100%', async () => {
+    const resize = sizedViewport(300, 170)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('dou-mind-map__tools'))
+        return this.clientWidth === 300 && this.textContent === '100%' ? 54 : 30
+      return 63
+    })
+    const wrapper = mount(DouMindMap, {
+      props: { data: { id: 'root', label: '主题' } },
+      slots: { toolbar: (api: MindMapExpose) => h('span', `${Math.round(api.scale * 100)}%`) },
+    })
+    const api = wrapper.vm as unknown as MindMapExpose
+    await nextTick()
+    for (const mode of ['initial', 'fit']) {
+      if (mode === 'fit') api.fitView()
+      for (let i = 0; i < 6; i++) await resize(300)
+      const stable = api.scale
+      expect(stable).toBeCloseTo(52 / 63)
+      await resize(300)
+      expect(api.scale).toBe(stable)
+    }
+    await resize(600)
+    await resize(600)
+    expect(api.scale).toBe(1)
+  })
+  it('allows parents to display search counts while passing fresh data objects', async () => {
+    const map = shallowRef<MindMapExpose>()
+    let renders = 0
+    const parent = mount({
+      render() {
+        // Bound the failure case so recursive renders cannot hang the test.
+        if (++renders > 12) return h('output', 'loop')
+        return h('div', [
+          h(DouMindMap, { data: { ...data }, ref: map }),
+          h('output', `${map.value?.currentResult}/${map.value?.resultCount}`),
+        ])
+      },
+    })
+    await nextTick()
+    map.value!.search('笔记')
+    await nextTick()
+    expect(parent.get('output').text()).toBe('1/2')
+  })
+  it('applies consecutive search commands in order before the next render', async () => {
+    sizedViewport(900, 400)
+    const wrapper = setup()
+    const api = wrapper.vm as unknown as MindMapExpose
+    api.search('笔记')
+    api.nextResult()
+    expect([api.currentResult, api.resultCount]).toEqual([2, 2])
+    await nextTick()
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ba')
+    api.search('测试')
+    expect([api.currentResult, api.resultCount]).toEqual([1, 1])
+    await nextTick()
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ab')
+  })
+  it('moves tree focus to external search results but keeps external controls focused', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: chain() })
+    const api = wrapper.vm as unknown as MindMapExpose
+    await api.focusNode('root')
+    api.search('中间层')
+    api.previousResult()
+    await nextTick()
+    await nextTick()
+    const last = wrapper.get<HTMLElement>('[data-id="4"]').element
+    expect(document.activeElement).toBe(last)
+    expect(last.tabIndex).toBe(0)
+    expectVisible(last)
+    const input = wrapper.get('input').element
+    input.focus()
+    api.nextResult()
+    await nextTick()
+    await nextTick()
+    expect(wrapper.get('[tabindex="0"]').attributes('data-id')).toBe('1')
+    expect(document.activeElement).toBe(input)
+  })
+  it('retries a search after a hidden viewport becomes measurable', async () => {
+    const resize = sizedViewport(0)
+    const wrapper = setup({ data: chain(), toolbar: false })
+    const api = wrapper.vm as unknown as MindMapExpose
+    await nextTick()
+    api.search('末端')
+    await nextTick()
+    await resize(375)
+    await nextTick()
+    const end = wrapper.get<HTMLElement>('[data-id=end]').element
+    expect(end.tabIndex).toBe(0)
+    expectVisible(end)
+  })
+  it('respects an empty conditional toolbar slot instead of restoring built-ins', async () => {
+    const enabled = shallowRef(false)
+    const wrapper = mount(DouMindMap, {
+      props: { data },
+      slots: { toolbar: () => (enabled.value ? h('button', '查找') : createCommentVNode('v-if')) },
+    })
+    for (const value of [false, true, false]) {
+      enabled.value = value
+      await nextTick()
+      expect(wrapper.find('input').exists()).toBe(false)
+      expect(wrapper.findAll('.dou-mind-map__tools button')).toHaveLength(value ? 1 : 0)
+    }
+  })
   it('switches built-in groups independently without resetting a search', async () => {
     const wrapper = setup({ toolbar: { zoom: false } })
     expect(wrapper.find('[title="放大"]').exists()).toBe(false)

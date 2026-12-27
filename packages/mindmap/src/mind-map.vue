@@ -219,6 +219,10 @@ const matches = computed(() =>
 )
 const matched = computed(() => new Set(matches.value))
 const cursor = ref(0)
+// Keep parent renders independent of equivalent, newly indexed match arrays.
+const resultCount = computed(() => matches.value.length)
+const currentResult = computed(() => (resultCount.value ? cursor.value + 1 : 0))
+let resultId: string | undefined
 function onEnter(event: KeyboardEvent) {
   if (event.isComposing) return
   event.preventDefault()
@@ -229,30 +233,39 @@ function step(delta: number) {
   if (!n) return
   cursor.value = (cursor.value + delta + n) % n
   const item = matches.value[cursor.value]!
-  pendingSearch.value = item.node.id
+  resultId = item.node.id
+  pendingSearch.value = resultId
   expandPath(item)
 }
-watch([term, matches], ([value, items], [previous, old]) => {
-  if (value === previous) {
-    const id = old[cursor.value]?.node.id
-    const index = items.findIndex((t) => t.node.id === id)
-    if (index >= 0) {
-      cursor.value = index
-      return
-    }
-  }
+function selectFirst() {
+  resultId = undefined
   pendingSearch.value = undefined
   cursor.value = 0
   step(0)
+}
+// A caller can read the result or advance it in the same turn as search().
+watch(term, selectFirst, { flush: 'sync' })
+watch(matches, (items) => {
+  // Reconcile refreshed data with the most recent command, not the old array.
+  const index = items.findIndex((t) => t.node.id === resultId)
+  if (index >= 0) cursor.value = index
+  else if (items.length || resultId !== undefined) selectFirst()
 })
-// Controlled parents may accept an expansion several renders later.
+// A controlled expansion or a hidden container may become ready several renders later.
 watch(
   [pendingSearch, drawing],
-  ([id, map]) => {
-    if (id === undefined || !map?.boxes.has(id)) return
+  async ([id]) => {
+    if (id === undefined || !reveal(id, true)) return
     pendingSearch.value = undefined
     active.value = id
-    reveal(id, true)
+    if (!scene.value?.contains(document.activeElement)) return
+    await nextTick()
+    if (
+      active.value === id &&
+      pendingSearch.value === undefined &&
+      scene.value?.contains(document.activeElement)
+    )
+      focusActive()
   },
   { flush: 'post' },
 )
@@ -269,10 +282,10 @@ const api: MindMapExpose = {
     return query.value
   },
   get currentResult() {
-    return matches.value.length ? cursor.value + 1 : 0
+    return currentResult.value
   },
   get resultCount() {
-    return matches.value.length
+    return resultCount.value
   },
   get scale() {
     return scale.value
@@ -297,7 +310,8 @@ defineExpose<MindMapExpose>(api)
       ref="tools"
       class="dou-mind-map__tools"
     >
-      <slot name="toolbar" v-bind="api">
+      <slot v-if="slots.toolbar" name="toolbar" v-bind="api" />
+      <template v-else>
         <div v-if="showSearch" class="dou-mind-map__search">
           <SearchIcon />
           <input
@@ -337,7 +351,7 @@ defineExpose<MindMapExpose>(api)
           <button type="button" :title="messages.zoomIn" @click="api.zoomIn"><PlusIcon /></button>
           <button type="button" :title="messages.fit" @click="fitView"><FitToScreenIcon /></button>
         </div>
-      </slot>
+      </template>
     </div>
     <div
       ref="viewport"

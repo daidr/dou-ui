@@ -115,32 +115,93 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
-  it('stabilizes fitting when the percentage wraps only at 100%', async () => {
+  it.each(['wrap', 'empty'])(
+    'stabilizes fitting when the scale causes a toolbar to %s',
+    async (mode) => {
+      const resize = sizedViewport(300, 170)
+      const disabled = shallowRef(false)
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        if (this.classList.contains('dou-mind-map__tools'))
+          return this.clientWidth === 300 && this.textContent === '100%'
+            ? 54
+            : this.childElementCount
+              ? 30
+              : 0
+        return 63
+      })
+      const wrapper = mount(DouMindMap, {
+        props: { data: { id: 'root', label: '主题' } },
+        slots: {
+          toolbar: (api: MindMapExpose) =>
+            disabled.value || (mode === 'empty' && api.scale !== 1)
+              ? createCommentVNode('v-if')
+              : h('span', `${Math.round(api.scale * 100)}%`),
+        },
+      })
+      const api = wrapper.vm as unknown as MindMapExpose
+      await nextTick()
+      for (const action of ['initial', 'fit']) {
+        if (action === 'fit') api.fitView()
+        await nextTick()
+        for (let i = 0; i < 6; i++) await resize(300)
+        const stable = api.scale
+        expect(stable).toBeCloseTo(52 / 63)
+        await resize(300)
+        expect(api.scale).toBe(stable)
+      }
+      if (mode === 'empty') {
+        // Same height, but the control will now stay hidden at full scale.
+        disabled.value = true
+        await nextTick()
+        api.fitView()
+      } else {
+        await resize(600)
+        await resize(600)
+      }
+      expect(api.scale).toBe(1)
+    },
+  )
+  it('restores fit after independent toolbar height changes', async () => {
     const resize = sizedViewport(300, 170)
+    const expanded = shallowRef(false)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
       if (this.classList.contains('dou-mind-map__tools'))
-        return this.clientWidth === 300 && this.textContent === '100%' ? 54 : 30
+        return this.childElementCount === 2 ? 104 : 54
       return 63
     })
     const wrapper = mount(DouMindMap, {
       props: { data: { id: 'root', label: '主题' } },
-      slots: { toolbar: (api: MindMapExpose) => h('span', `${Math.round(api.scale * 100)}%`) },
+      slots: { toolbar: () => [h('button', '查找'), expanded.value && h('button', '更多')] },
     })
     const api = wrapper.vm as unknown as MindMapExpose
     await nextTick()
-    for (const mode of ['initial', 'fit']) {
-      if (mode === 'fit') api.fitView()
-      for (let i = 0; i < 6; i++) await resize(300)
-      const stable = api.scale
-      expect(stable).toBeCloseTo(52 / 63)
+    api.fitView()
+    expect(api.scale).toBeCloseTo(52 / 63)
+    for (const open of [true, false, true, false]) {
+      expanded.value = open
+      await nextTick()
       await resize(300)
-      expect(api.scale).toBe(stable)
+      expect(api.scale).toBeCloseTo((open ? 2 : 52) / 63)
     }
-    await resize(600)
-    await resize(600)
-    expect(api.scale).toBe(1)
+    api.fitView()
+    expect(api.scale).toBeCloseTo(52 / 63)
+  })
+  it('keeps a visible tab stop when the parent collapses a result in the search tick', async () => {
+    sizedViewport(900, 400)
+    const wrapper = setup({ collapsedKeys: [] })
+    const api = wrapper.vm as unknown as MindMapExpose
+    await nextTick()
+    api.search('Review')
+    await wrapper.setProps({ collapsedKeys: ['a'] })
+    expect(wrapper.find('[data-id=aa]').exists()).toBe(false)
+    expect(wrapper.findAll('[role=treeitem][tabindex="0"]')).toHaveLength(1)
+    expectVisible(wrapper.get<HTMLElement>('[tabindex="0"]').element)
+    await wrapper.setProps({ collapsedKeys: [] })
+    expect(wrapper.get('[tabindex="0"]').attributes('data-id')).toBe('aa')
   })
   it('allows parents to display search counts while passing fresh data objects', async () => {
     const map = shallowRef<MindMapExpose>()

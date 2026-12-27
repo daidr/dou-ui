@@ -1,4 +1,13 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+} from 'vue'
 import { arrange, type Box, type Topic } from './layout'
 
 function center(box: Box) {
@@ -10,6 +19,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const viewport = ref<HTMLElement>()
   const scene = ref<HTMLElement>()
   const drawing = shallowRef<ReturnType<typeof arrange>>()
+  let measuredTopics: Topic[] | undefined
   const scale = ref(1)
   const x = ref(0)
   const y = ref(0)
@@ -20,8 +30,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   // Panning uses the whole canvas. Fitting and navigation keep titles below
   // the floating controls, including a wrapped or custom toolbar.
   let inset = 0
-  let lastInset: number | undefined
-  let priorInset: number | undefined
+  let shrink: { from: number; before: number; after?: number } | undefined
   // Signed horizontal overhang, measured before scene scaling. Focus can
   // show the toggle even when an expanded parent isn't hovered yet.
   const toggles = new Map<string, number>()
@@ -37,13 +46,20 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       Math.max(1, height - inset - 64) / map.height,
     )
     const next = initial ? Math.max(0.8, fullScale) : fullScale
-    // A shorter percentage may undo the wrap that caused the smaller fit.
-    // Stop only on a repeated short → tall → short cycle, not the first shrink.
-    const wrapsAgain = next > scale.value && priorInset === inset && (lastInset ?? 0) > inset
+    // A scale-dependent slot can unwrap or disappear after a shrink. Only
+    // suppress a reversal if that very render shortened the toolbar.
+    if (shrink?.after !== undefined && shrink.after !== inset) shrink = undefined
+    const wrapsAgain = next === shrink?.from && inset < shrink.before
     if (next !== scale.value && !wrapsAgain) {
-      priorInset = lastInset
-      lastInset = inset
+      const change = next < scale.value ? { from: scale.value, before: inset } : undefined
+      shrink = change
       scale.value = next
+      if (change)
+        nextTick(() => {
+          if (shrink !== change) return
+          shrink.after = tools.value?.offsetHeight ?? 0
+          if (shrink.after >= shrink.before) shrink = undefined
+        })
     }
     const target =
       initial && fullScale < 0.8
@@ -54,7 +70,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   }
 
   function fitView() {
-    if (mode === 'manual') priorInset = lastInset = undefined
+    shrink = undefined
     mode = 'fit'
     fit(false)
   }
@@ -109,8 +125,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
     const nextInset = tools.value?.offsetHeight ?? 0
-    if (width !== clientWidth || height !== clientHeight || !nextInset)
-      priorInset = lastInset = undefined
+    if (width !== clientWidth || height !== clientHeight || !tools.value) shrink = undefined
     const resized = width !== clientWidth || height !== clientHeight || inset !== nextInset
     inset = nextInset
     width = clientWidth
@@ -127,9 +142,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
         toggles.set(id, left < 0 ? left : Math.max(0, left + toggle.offsetWidth - size.width))
       }
     }
-    const layout = arrange(visible.value, sizes)
+    measuredTopics = visible.value
+    const layout = arrange(measuredTopics, sizes)
     if (drawing.value?.width !== layout.width || drawing.value.height !== layout.height)
-      priorInset = lastInset = undefined
+      shrink = undefined
     drawing.value = layout
     const after = drawing.value.boxes.get(active.value)
     if (mode !== 'manual') fit(mode === 'initial')
@@ -160,6 +176,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   onBeforeUnmount(() => observer?.disconnect())
 
   function reveal(id: string, readable: boolean) {
+    // A search can be queued before a controlled collapse in the same tick.
+    // Only navigate using boxes measured for the current visible list.
+    if (measuredTopics !== visible.value) return false
     const map = drawing.value
     const box = targetBox(id)
     const el = viewport.value

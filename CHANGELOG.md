@@ -7,6 +7,12 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.38 · 2026-12-27
+
+### 新增
+
+- **@dou-ui/editor、@dou-ui/flow**：`whiteboardBlock` 和 `whiteboardKit` 支持设置默认工具。使用 `whiteboardBlock({ defaultTool: 'hand' })` 时，每次打开文档里的白板都可以直接拖动画布，不会误移动图形。 ([#590](https://github.com/daidr/dou-ui/pull/590))
+
 ## 0.1.0-alpha.37 · 2026-12-25
 
 ### 修复

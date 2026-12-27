@@ -151,6 +151,31 @@ describe('DouMindMap', () => {
     await wrapper.get('input').setValue('')
     expect(lines()).toHaveLength(3)
   })
+  it('hides the underline when switching from a mouse collapse to keyboard expansion in place', async () => {
+    sizedViewport(1200, 700)
+    const wrapper = setup({ data: chain() })
+    const topic = wrapper.get<HTMLElement>('[data-id="4"]')
+    const matches = topic.element.matches.bind(topic.element)
+    let keyboard = false
+    vi.spyOn(topic.element, 'matches').mockImplementation((selector) =>
+      selector === ':focus-visible' ? keyboard : matches(selector),
+    )
+    const underlines = () => wrapper.findAll('.dou-mind-map__links path[d*="h"]')
+    topic.element.focus()
+    await topic.trigger('click')
+    expect(topic.attributes('aria-expanded')).toBe('false')
+    expect(underlines()).toHaveLength(3)
+
+    keyboard = true
+    await topic.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(topic.element)
+    expect(topic.attributes('aria-expanded')).toBe('true')
+    // The new leaf adds one underline, while the focused topic loses its own.
+    expect(underlines()).toHaveLength(3)
+    keyboard = false
+    await topic.trigger('click')
+    expect(underlines()).toHaveLength(3)
+  })
   it('pins a nested topic when controlled siblings reflow and data is cloned', async () => {
     sizedViewport(1200, 700)
     const tree = { id: 'top', label: '目录', children: [data] }

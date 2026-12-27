@@ -131,21 +131,27 @@ function toggle(item: Topic) {
 function focusActive() {
   scene.value?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true })
 }
+// Switching input methods can change :focus-visible without another focus event.
+function syncFocusRing(item: Topic, event: Event) {
+  focusRing.value = (event.currentTarget as Element).matches(':focus-visible')
+    ? item.node.id
+    : undefined
+}
 function handleFocus(item: Topic, event: FocusEvent) {
   pendingSearch.value = undefined
   active.value = item.node.id
-  if ((event.target as Element).matches(':focus-visible')) {
-    focusRing.value = active.value
-    reveal(active.value, false)
-  }
+  syncFocusRing(item, event)
+  if (focusRing.value !== undefined) reveal(active.value, false)
 }
-function activate(item: Topic) {
+function activate(item: Topic, event: MouseEvent) {
+  syncFocusRing(item, event)
   pendingSearch.value = undefined
   active.value = item.node.id
   toggle(item)
   emit('node-click', item.node)
 }
 function keydown(e: KeyboardEvent, item: Topic, i: number) {
+  syncFocusRing(item, e)
   const items = visible.value
   let target: Topic | undefined
   switch (e.key) {
@@ -342,7 +348,7 @@ defineExpose<MindMapExpose>({ fitView, focusNode })
             'is-current': matches[cursor] === item,
           }"
           :style="style(item)"
-          @click="activate(item)"
+          @click="activate(item, $event)"
           @focus="handleFocus(item, $event)"
           @blur="focusRing = undefined"
           @keydown="keydown($event, item, i)"

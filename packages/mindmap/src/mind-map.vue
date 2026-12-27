@@ -73,6 +73,7 @@ const {
   transform,
   scale,
   fitView,
+  isInView,
   reveal,
   zoom,
   wheel,
@@ -82,8 +83,18 @@ const {
   pin,
   reset,
 } = useViewport(visible, active)
-watch([() => props.data.id, () => props.layout], reset)
-let fallback: { id: string; restoreFocus: boolean } | undefined
+let restore: { id: string; focus: boolean; readable: boolean } | undefined
+watch(() => props.data.id, reset)
+watch(
+  () => props.layout,
+  () => {
+    reset()
+    const focused = scene.value?.contains(document.activeElement)
+    const id = active.value
+    const result = matches.value[cursor.value]?.node.id === id && isInView(id)
+    if (focused || result) restore = { id, focus: false, readable: result }
+  },
+)
 watch(visible, (items, old) => {
   if (items.some((t) => t.node.id === active.value)) return
   const hadFocus = scene.value?.contains(document.activeElement)
@@ -91,15 +102,15 @@ watch(visible, (items, old) => {
   let ancestor = old.find((t) => t.node.id === active.value)?.parent
   while (ancestor && !ids.has(ancestor.node.id)) ancestor = ancestor.parent
   active.value = ancestor?.node.id ?? props.data.id
-  fallback = { id: active.value, restoreFocus: !!hadFocus }
+  restore = { id: active.value, focus: !!hadFocus, readable: false }
 })
 watch(drawing, () => {
-  if (!fallback) return
-  const { id, restoreFocus } = fallback
-  fallback = undefined
+  if (!restore) return
+  const { id, focus, readable } = restore
+  restore = undefined
   if (active.value !== id) return
-  reveal(id, false)
-  if (restoreFocus) focusActive()
+  reveal(id, readable)
+  if (focus) focusActive()
 })
 
 function update(keys: Set<string>) {
@@ -120,6 +131,7 @@ function focusActive() {
   scene.value?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true })
 }
 function handleFocus(item: Topic, event: FocusEvent) {
+  pendingSearch.value = undefined
   active.value = item.node.id
   if ((event.target as Element).matches(':focus-visible')) reveal(active.value, false)
 }

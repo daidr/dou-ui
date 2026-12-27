@@ -83,6 +83,19 @@ function chain() {
   return { id: 'root', label: '根主题', children: [tree] }
 }
 
+async function panToEnd(wrapper: ReturnType<typeof setup>) {
+  const viewport = wrapper.get<HTMLElement>('.dou-mind-map__viewport')
+  viewport.element.setPointerCapture = vi.fn<HTMLElement['setPointerCapture']>()
+  const pointer = { pointerId: 1, isPrimary: true, button: 0, clientY: 100 }
+  await viewport.trigger('pointerdown', { ...pointer, clientX: 300 })
+  await viewport.trigger('pointermove', { ...pointer, clientX: -230 })
+  await viewport.trigger('lostpointercapture', pointer)
+  expect(bounds(wrapper.get<HTMLElement>('[data-id=root]').element).right).toBeLessThan(0)
+  const end = wrapper.get<HTMLElement>('[data-id=end]').element
+  expectVisible(end)
+  return end
+}
+
 describe('DouMindMap', () => {
   it('renders without measuring during SSR', async () => {
     const html = await renderToString(h(DouMindMap, { data, collapsedKeys: ['a'], toolbar: false }))
@@ -136,6 +149,73 @@ describe('DouMindMap', () => {
     await resize(375)
     expectVisible(root)
     expect(bounds(root).scale).toBe(1.25)
+  })
+  it('recovers a panned view when a controlled collapse hides every on-screen topic', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: chain(), collapsedKeys: [] })
+    await panToEnd(wrapper)
+    await wrapper.setProps({ collapsedKeys: ['root'] })
+    expectVisible(wrapper.get<HTMLElement>('[data-id=root]').element)
+    expect(wrapper.findAll('[role=treeitem]')).toHaveLength(1)
+  })
+  it('preserves the panned reading position across a small resize and equivalent refresh', async () => {
+    const resize = sizedViewport()
+    const wrapper = setup({ data: chain() })
+    const end = await panToEnd(wrapper)
+    const before = bounds(end)
+    await resize(376)
+    expect(bounds(end)).toEqual(before)
+    await wrapper.setProps({ data: chain() })
+    expect(bounds(end)).toEqual(before)
+  })
+  it('keeps an open search result in view across layouts without reopening a closed path', async () => {
+    sizedViewport()
+    const tree = chain()
+    const wrapper = setup({
+      data: { ...tree, children: [{ id: 'first', label: '首项' }, ...tree.children] },
+      collapsedKeys: [],
+    })
+    const input = wrapper.get('input')
+    input.element.focus()
+    await input.setValue('末端')
+    const end = wrapper.get<HTMLElement>('[data-id=end]').element
+    expectVisible(end)
+    expect(end.classList.contains('is-left')).toBe(true)
+    await wrapper.setProps({ layout: 'right' })
+    expect(end.classList.contains('is-left')).toBe(false)
+    expectVisible(end)
+    expect(document.activeElement).toBe(input.element)
+    await wrapper.setProps({ collapsedKeys: ['root'] })
+    await wrapper.setProps({ layout: 'both' })
+    expect(wrapper.find('[data-id=end]').exists()).toBe(false)
+    expect(wrapper.emitted('update:collapsedKeys')).toBeUndefined()
+  })
+  it('keeps the focused topic visible when the parent switches layouts', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: chain() })
+    await wrapper.get('[data-id=root]').trigger('keydown', { key: 'End' })
+    await nextTick()
+    const end = wrapper.get<HTMLElement>('[data-id=end]').element
+    expect(document.activeElement).toBe(end)
+    await wrapper.setProps({ layout: 'right' })
+    expect(document.activeElement).toBe(end)
+    expectVisible(end)
+  })
+  it('cancels delayed search navigation on Tab entry into the tree', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: chain(), collapsedKeys: ['root'] })
+    const input = wrapper.get('input')
+    input.element.focus()
+    await input.setValue('末端')
+    expect(wrapper.emitted('update:collapsedKeys')).toEqual([[[]]])
+    const stop = wrapper.get<HTMLElement>('[tabindex="0"]').element
+    stop.focus()
+    await wrapper.setProps({ collapsedKeys: [] })
+    await nextTick()
+    expect(document.activeElement).toBe(stop)
+    expect(wrapper.findAll('[tabindex="0"]').map((el) => el.element)).toEqual([stop])
+    expectVisible(stop)
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('end')
   })
   it('waits for controlled expansion, then reveals the fallback without taking search focus', async () => {
     sizedViewport()

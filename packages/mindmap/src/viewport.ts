@@ -41,8 +41,28 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     fit(false)
   }
 
+  function intersects(box: Box) {
+    const z = scale.value
+    const left = x.value + box.x * z
+    const top = y.value + box.y * z
+    return left < width && left + box.width * z > 0 && top < height && top + box.height * z > 0
+  }
+
+  function hasVisibleTopic() {
+    for (const box of drawing.value!.boxes.values()) if (intersects(box)) return true
+    return false
+  }
+
+  function isInView(id: string) {
+    const box = drawing.value?.boxes.get(id)
+    return !!box && intersects(box)
+  }
+
   function measure() {
     if (!scene.value || !viewport.value) return
+    const before = drawing.value?.boxes.get(active.value)
+    // Panning can leave the keyboard tab stop outside the area being read.
+    const wasVisible = isInView(active.value)
     const { clientWidth, clientHeight } = viewport.value
     const resized = width !== clientWidth || height !== clientHeight
     width = clientWidth
@@ -51,7 +71,6 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     for (const el of scene.value.querySelectorAll<HTMLElement>('[role="treeitem"]')) {
       sizes.set(el.dataset.id!, { width: el.offsetWidth, height: el.offsetHeight })
     }
-    const before = drawing.value?.boxes.get(active.value)
     drawing.value = arrange(visible.value, sizes)
     const after = drawing.value.boxes.get(active.value)
     if (mode !== 'manual') fit(mode === 'initial')
@@ -60,7 +79,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       // Pin the operated topic, not the root or the bounds of its subtree.
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
-      if (resized || before.width !== after.width || before.height !== after.height)
+      const changedSize = before.width !== after.width || before.height !== after.height
+      if ((wasVisible && (resized || changedSize)) || !hasVisibleTopic())
         reveal(active.value, false)
     }
   }
@@ -156,6 +176,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     transform,
     scale,
     fitView,
+    isInView,
     reveal,
     zoom,
     wheel,

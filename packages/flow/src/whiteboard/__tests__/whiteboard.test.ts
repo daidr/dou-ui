@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, markRaw, nextTick, ref } from 'vue'
 import { DouColorPanel, toast } from 'dou-ui'
 import {
   connectorEdge,
@@ -114,6 +114,25 @@ function setup(
 }
 
 describe('whiteboard tools', () => {
+  it('prefers a shared tool over the default and falls back when a tool is unavailable', async () => {
+    const tool = ref<WhiteboardTool>('hand')
+    const wrapper = mount(DouFlowEditor, {
+      props: {
+        modelValue: { version: 1, nodes: [], edges: [] },
+        extensions: markRaw([flowKit(), whiteboardKit({ tool, defaultTool: 'pen' })]),
+      },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.setProps({
+      readonly: true,
+      extensions: markRaw([flowKit(), whiteboardKit({ defaultTool: 'pen' })]),
+    })
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+    expect(tool.value).toBe('hand')
+  })
+
   it('draws a shape the size of the dragged box, then goes back to select', async () => {
     const { flow, tool, drag, selection, root } = setup()
     await ticks()

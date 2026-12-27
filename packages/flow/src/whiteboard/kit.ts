@@ -182,6 +182,8 @@ export interface WhiteboardKitOptions {
    * when left out.
    */
   tool?: Ref<WhiteboardTool>
+  /** Initial tool for each editor when `tool` is omitted. Defaults to `select`. */
+  defaultTool?: WhiteboardTool
   /** The built-in toolbar at the top of the editor. Defaults to `true`. */
   toolbar?: boolean
   /**
@@ -225,6 +227,8 @@ export function whiteboardKit(options: WhiteboardKitOptions = {}): FlowExtension
           watch(outer, (tool) => (state.tool.value = tool)),
           watch(state.tool, (tool) => (outer.value = tool)),
         )
+      } else if (options.defaultTool) {
+        state.tool.value = options.defaultTool
       }
       // the comment tool goes once threads can't be started, every drawing tool once read-only
       stops.push(

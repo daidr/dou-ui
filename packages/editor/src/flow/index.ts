@@ -193,7 +193,7 @@ function boardBlock(options: FlowBlockOptions, fallbackNode: boolean): EditorExt
 
 export interface WhiteboardBlockOptions
   extends
-    Pick<WhiteboardKitOptions, 'upload' | 'onUploadError'>,
+    Pick<WhiteboardKitOptions, 'defaultTool' | 'upload' | 'onUploadError'>,
     Pick<FlowBlockOptions, 'height' | 'html' | 'editorProps' | 'commentable'> {
   /** The slash menu entry, or `false` to leave it out. */
   menu?: FlowBlockOptions['menu']
@@ -205,7 +205,7 @@ export interface WhiteboardBlockOptions
  * so pictures on the board are uploaded too, not kept in the document.
  *
  * ```ts
- * extensions: [editorKit(), whiteboardBlock({ upload })]
+ * extensions: [editorKit(), whiteboardBlock({ defaultTool: 'hand', upload })]
  * ```
  */
 export function whiteboardBlock(options: WhiteboardBlockOptions = {}): EditorExtension {
@@ -215,7 +215,11 @@ export function whiteboardBlock(options: WhiteboardBlockOptions = {}): EditorExt
       label: (m) => m.types.whiteboard,
       extensions: [
         flowKit(),
-        whiteboardKit({ upload: options.upload, onUploadError: options.onUploadError }),
+        whiteboardKit({
+          defaultTool: options.defaultTool,
+          upload: options.upload,
+          onUploadError: options.onUploadError,
+        }),
       ],
       editorProps: options.editorProps,
       height: options.height,

@@ -103,6 +103,18 @@ describe('DouMindMap', () => {
     expect(html).not.toContain('Review 笔记')
     expect(html).not.toContain('type="search"')
   })
+  it('switches decorative SVG toggles without adding glyphs to the topic text', async () => {
+    const wrapper = setup()
+    const root = wrapper.get('[data-id=root]')
+    const toggle = root.get('.dou-mind-map__toggle')
+    expect(toggle.attributes('aria-hidden')).toBe('true')
+    expect(toggle.getComponent({ name: 'MinusIcon' }).element.tagName).toBe('svg')
+    expect(root.text()).toBe(data.label)
+    await toggle.get('svg').trigger('click')
+    expect(root.attributes('aria-expanded')).toBe('false')
+    expect(toggle.getComponent({ name: 'PlusIcon' }).element.tagName).toBe('svg')
+    expect(root.text()).toBe(data.label)
+  })
   it('pins a nested topic when controlled siblings reflow and data is cloned', async () => {
     sizedViewport(1200, 700)
     const tree = { id: 'top', label: '目录', children: [data] }

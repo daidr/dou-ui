@@ -105,13 +105,14 @@
   }
   .dou-mind-map__topic .dou-mind-map__toggle {
     position: absolute;
-    left: calc(100% + 2px);
+    left: calc(100% + 7px);
     top: 50%;
     transform: translateY(-50%);
     border-radius: 50%;
-    width: 19px;
-    font: 600 15px/19px system-ui;
-    text-align: center;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
     color: white;
     background: var(--branch);
     visibility: hidden;
@@ -120,11 +121,11 @@
   .dou-mind-map__toggle::before {
     content: '';
     position: absolute;
-    inset: -3px;
+    inset: -3px -8px;
   }
   .dou-mind-map__topic.is-left .dou-mind-map__toggle {
     left: auto;
-    right: calc(100% + 2px);
+    right: calc(100% + 7px);
   }
   .dou-mind-map__topic:is(:hover, :focus-visible, [aria-expanded='false']) .dou-mind-map__toggle {
     visibility: visible;
@@ -133,7 +134,7 @@
     outline: 2px dashed var(--branch);
     outline-offset: 2px;
   }
-  .dou-mind-map__topic.is-match:not(.is-branch, .is-root) {
+  .dou-mind-map__topic:is(.is-match, :focus-visible):not(.is-branch, .is-root) {
     background: color-mix(in srgb, var(--branch) 12%, var(--dou-mind-map-bg));
     border-radius: 6px;
   }
@@ -171,19 +172,28 @@
     text-align: left;
     width: max-content;
     max-width: 16.5em;
-    padding: 4px 10px 6px;
+    padding: 4px 10px 7.5px;
     font-size: 15px;
     line-height: 1.5;
     font-weight: 450;
     overflow-wrap: anywhere;
     text-wrap: balance;
-    border-bottom: 1.5px solid color-mix(in srgb, var(--branch) 62%, transparent);
+    border-radius: 0;
+  }
+  /* Only unboxed topics extend their incoming curve under the text. */
+  .dou-mind-map__topic:not(.is-root, .is-branch, .is-match, :focus-visible)::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1.5px;
+    background: color-mix(in srgb, var(--branch) 62%, transparent);
   }
   .dou-mind-map__topic.is-parent {
     font-weight: 600;
   }
   .dou-mind-map__topic.is-root {
     padding: 15px 24px;
+    text-align: center;
     font-size: 22px;
     color: white;
     background: var(--dou-mind-map-root);

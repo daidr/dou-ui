@@ -344,9 +344,10 @@ defineExpose<MindMapExpose>({ fitView, focusNode })
           @keydown="keydown($event, item, i)"
         >
           {{ item.node.label }}
-          <span v-if="item.children.length" class="dou-mind-map__toggle" aria-hidden="true">{{
-            collapsed.has(item.node.id) ? '+' : '−'
-          }}</span>
+          <span v-if="item.children.length" class="dou-mind-map__toggle" aria-hidden="true">
+            <PlusIcon v-if="collapsed.has(item.node.id)" :size="16" :stroke-width="1.75" />
+            <MinusIcon v-else :size="16" :stroke-width="1.75" />
+          </span>
         </button>
       </div>
     </div>

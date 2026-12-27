@@ -6,7 +6,7 @@ import { ref } from 'vue'
 
 const extensions = [
   editorKit(),
-  whiteboardBlock(),
+  whiteboardBlock({ defaultTool: 'hand' }),
   // 流程图：全屏编辑器左上角的“添加节点”添加带输入和输出端口的节点
   flowBlock({ type: 'routine', label: '流程图', height: 240 }),
 ]
@@ -16,7 +16,7 @@ const doc = ref<EditorDocument<PartialBlock>>({
   version: 1,
   blocks: [
     { type: 'heading', props: { level: 2 }, content: '周末看展计划' },
-    { type: 'paragraph', content: '戴兜画的安排，双击白板打开编辑。' },
+    { type: 'paragraph', content: '双击白板，拖动画布查看安排。要移动图形，先切换到“选择”。' },
     {
       type: 'whiteboard',
       props: {

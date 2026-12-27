@@ -10,7 +10,7 @@ import {
 import { mount } from '@vue/test-utils'
 import { DouDialog, type CommentAction, type CommentThread } from 'dou-ui'
 import type { EditorView } from 'prosemirror-view'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref, type ComponentInternalInstance } from 'vue'
 import * as Y from 'yjs'
 import { collaboration, fillMap } from '../../collaboration'
@@ -26,7 +26,7 @@ import { checkDocument } from '../../document'
 import { editorKit } from '../../extensions/editor-kit'
 import { blocksToMarkdown, markdownToBlocks } from '../../markdown'
 import { boardComments } from '../board'
-import { boardOf, flowBlock, whiteboardBlock } from '../index'
+import { boardOf, flowBlock, whiteboardBlock, type WhiteboardBlockOptions } from '../index'
 
 const BOARD: FlowDocument = {
   version: 1,
@@ -349,17 +349,31 @@ function fullscreen() {
     : undefined
   if (!instance) return undefined
   return {
+    root: element as HTMLElement,
     vm: instance.exposed as FlowEditorExpose,
     props: (name: string) => (instance.props as Record<string, unknown>)[name],
   }
 }
 
-async function open(blocks = START, readonly = false, more: EditorExtension[] = []) {
+async function open(
+  blocks = START,
+  {
+    readonly = false,
+    more = [],
+    whiteboard,
+    transitions = false,
+  }: {
+    readonly?: boolean
+    more?: EditorExtension[]
+    whiteboard?: WhiteboardBlockOptions
+    transitions?: boolean
+  } = {},
+) {
   const value = ref<EditorDocument<PartialBlock>>({ version: 1, blocks })
   const editor = ref<EditorExpose>()
   const extensions = [
     editorKit(),
-    whiteboardBlock(),
+    whiteboardBlock(whiteboard),
     flowBlock({ type: 'approval', label: '审批流程' }),
     ...more,
   ]
@@ -374,15 +388,16 @@ async function open(blocks = START, readonly = false, more: EditorExtension[] = 
           readonly,
         }),
     ),
-    { attachTo: document.body },
+    // The dialog destroys its editor in the transition's after-leave hook.
+    { attachTo: document.body, global: { stubs: { transition: !transitions } } },
   )
   wrappers.push(wrapper)
   await nextTick()
   const view = editor.value!.view as EditorView
-  const block = () =>
-    (wrapper.element as HTMLElement).querySelector<HTMLElement>('.dou-editor-board')!
-  const openBoard = async () => {
-    block().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  const block = (index = 0) =>
+    (wrapper.element as HTMLElement).querySelectorAll<HTMLElement>('.dou-editor-board')[index]!
+  const openBoard = async (index = 0) => {
+    block(index).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await nextTick()
     await nextTick()
   }
@@ -425,10 +440,31 @@ describe('in the editor', () => {
     await openBoard()
     const editor = flow()!
     expect(editor).toBeTruthy()
+    expect(editor.root.dataset.boardTool).toBe('select')
     editor.vm.transact((tr) => tr.updateNode('n1', { x: 64 }))
     await nextTick()
     const saved = value.value.blocks[1]!.props!.board as FlowDocument
     expect(saved.nodes.find((n) => n.id === 'n1')?.x).toBe(64)
+  })
+
+  it('starts each block and each new opening with its own default tool', async () => {
+    const blocks = [...START, { id: 'other', type: 'whiteboard', props: { board: BOARD } }]
+    const { flow, openBoard } = await open(blocks, {
+      whiteboard: { defaultTool: 'hand' },
+      transitions: true,
+    })
+    for (const index of [0, 1, 0]) {
+      await openBoard(index)
+      const { root } = flow()!
+      expect(root.dataset.boardTool).toBe('hand')
+      root
+        .querySelector<HTMLButtonElement>('.dou-whiteboard-toolbar__button[aria-label="选择"]')!
+        .click()
+      await nextTick()
+      expect(root.dataset.boardTool).toBe('select')
+      document.querySelector<HTMLButtonElement>('.dou-dialog__close')!.click()
+      await vi.waitFor(() => expect(root.isConnected).toBe(false))
+    }
   })
 
   it('undoes the board’s changes one by one, a drag as one, and nothing outside it', async () => {
@@ -513,7 +549,7 @@ describe('in the editor', () => {
   })
 
   it('opens read-only when the editor is', async () => {
-    const { flow, openBoard } = await open(START, true)
+    const { flow, openBoard } = await open(START, { readonly: true })
     await openBoard()
     expect(flow()!.props('readonly')).toBe(true)
   })
@@ -661,7 +697,7 @@ describe('in the editor', () => {
 })
 
 /** The fullscreen editor of a board in an editor that edits together with `peer`. */
-async function openTogether() {
+async function openTogether(options?: WhiteboardBlockOptions) {
   const source = new Y.Doc()
   fillMap(
     source.getMap('document'),
@@ -687,7 +723,7 @@ async function openTogether() {
           ref: editor,
           extensions: [
             editorKit(),
-            whiteboardBlock(),
+            whiteboardBlock(options),
             collaboration({ map: docs[0].getMap('document') }),
           ],
         }),
@@ -710,7 +746,42 @@ const xOf = (view: EditorView, id: string) => boardIn(view).nodes.find((n) => n.
 const textOf = (view: EditorView, id: string) =>
   boardIn(view).nodes.find((n) => n.id === id)?.data?.text
 
-describe('undo while editing together', () => {
+describe('editing together', () => {
+  it('pans from a node without editing, then keeps select across local and remote changes', async () => {
+    const { view, peer, vm } = await openTogether({ defaultTool: 'hand' })
+    const { root } = fullscreen()!
+    vm.setViewport({ x: 0, y: 0, zoom: 1 })
+    await flushBoard()
+    const drag = async (x: number) => {
+      const shape = root.querySelector('[data-node-id="n1"] .dou-whiteboard-node')!
+      shape.dispatchEvent(pointer('pointerdown', x))
+      shape.dispatchEvent(pointer('pointermove', x + 40))
+      shape.dispatchEvent(pointer('pointerup', x + 40))
+      await flushBoard()
+    }
+    const before = view.state.doc
+    await drag(20)
+    expect(vm.toCanvas({ x: 60, y: 20 })).toEqual({ x: 20, y: 20 })
+    expect(view.state.doc).toBe(before)
+    expect(xOf(peer, 'n1')).toBe(0)
+    expect(vm.undo()).toBe(false)
+
+    root
+      .querySelector<HTMLButtonElement>('.dou-whiteboard-toolbar__button[aria-label="选择"]')!
+      .click()
+    await nextTick()
+    await drag(60)
+    expect(xOf(peer, 'n1')).toBe(40)
+    expect(root.dataset.boardTool).toBe('select')
+    setBoard(peer, (board) => ({
+      ...board,
+      nodes: board.nodes.map((n) => (n.id === 'n2' ? { ...n, x: 300 } : n)),
+    }))
+    await flushBoard()
+    expect(xOf(view, 'n2')).toBe(300)
+    expect(fullscreen()!.root.dataset.boardTool).toBe('select')
+  })
+
   it('undoes two drags of the same node one by one', async () => {
     const { view, vm } = await openTogether()
     vm.transact((tr) => tr.updateNode('n1', { x: 10 }))
@@ -802,7 +873,7 @@ describe('adding nodes', () => {
 
   it('offers the same node when flowKit() is given', async () => {
     const block = flowBlock({ type: 'plain', label: '流程', extensions: [flowKit()] })
-    const { wrapper } = await open([{ id: 'f', type: 'plain' }], false, [block])
+    const { wrapper } = await open([{ id: 'f', type: 'plain' }], { more: [block] })
     await wrapper.find('.dou-editor-board__empty button').trigger('click')
     await nextTick()
     await nextTick()
@@ -810,7 +881,7 @@ describe('adding nodes', () => {
   })
 
   it('lists several types in groups, searchable, each one added on choosing it', async () => {
-    const { wrapper, view } = await open([{ id: 'r', type: 'review' }], false, [reviewBlock()])
+    const { wrapper, view } = await open([{ id: 'r', type: 'review' }], { more: [reviewBlock()] })
     await wrapper.find('.dou-editor-board__empty button').trigger('click')
     await nextTick()
     await nextTick()
@@ -826,7 +897,7 @@ describe('adding nodes', () => {
   })
 
   it('gives the focus back to the button when a drag from the list ends off the canvas', async () => {
-    const { wrapper } = await open([{ id: 'r', type: 'review' }], false, [reviewBlock()])
+    const { wrapper } = await open([{ id: 'r', type: 'review' }], { more: [reviewBlock()] })
     await wrapper.find('.dou-editor-board__empty button').trigger('click')
     await nextTick()
     await nextTick()
@@ -852,7 +923,7 @@ describe('adding nodes', () => {
   })
 
   it('leaves it out when read-only', async () => {
-    const { openBoard } = await open(START, true)
+    const { openBoard } = await open(START, { readonly: true })
     await openBoard()
     expect(addButton()).toHaveLength(0)
   })
@@ -883,13 +954,14 @@ describe('comments on the nodes and edges', () => {
     threads: CommentThread[] = [],
     readonly = false,
     onAction?: (action: CommentAction) => void,
+    whiteboard?: WhiteboardBlockOptions,
   ) {
     const value = ref<EditorDocument<PartialBlock>>({ version: 1, blocks })
     const comments = ref(threads)
     const active = ref<string | null>(null)
     const actions: CommentAction[] = []
     const editor = ref<EditorExpose>()
-    const extensions = [editorKit(), whiteboardBlock()]
+    const extensions = [editorKit(), whiteboardBlock(whiteboard)]
     const wrapper = mount(
       defineComponent(
         () => () =>
@@ -1021,6 +1093,31 @@ describe('comments on the nodes and edges', () => {
     ;(dialog.vnode.props!.onClose as () => void)()
     await nextTick()
     expect(active.value).toBeNull()
+  })
+
+  it('restores the default tool when a comment reopens a closing board', async () => {
+    const { active, openBoard } = await withComments(
+      commented({ comments: ['t1'] }),
+      [thread('t1')],
+      false,
+      undefined,
+      { defaultTool: 'hand' },
+    )
+    await openBoard()
+    const { root } = fullscreen()!
+    expect(root.dataset.boardTool).toBe('hand')
+    root
+      .querySelector<HTMLButtonElement>('.dou-whiteboard-toolbar__button[aria-label="选择"]')!
+      .click()
+    await nextTick()
+    expect(root.dataset.boardTool).toBe('select')
+    document.querySelector<HTMLButtonElement>('.dou-dialog__close')!.click()
+    await nextTick()
+    // No after-leave yet: the dialog still contains the previous editor.
+    expect(root.isConnected).toBe(true)
+    active.value = 't1'
+    await flushBoard()
+    expect(fullscreen()!.root.dataset.boardTool).toBe('hand')
   })
 
   it('keeps a thread through undo and redo of the board’s changes', async () => {

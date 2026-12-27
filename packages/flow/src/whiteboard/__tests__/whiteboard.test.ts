@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, markRaw, nextTick, ref } from 'vue'
 import { DouColorPanel, toast } from 'dou-ui'
 import {
   connectorEdge,
@@ -114,6 +114,58 @@ function setup(
 }
 
 describe('whiteboard tools', () => {
+  it('restores the original kit’s default when switching back from another whiteboard kit', async () => {
+    const base = flowKit()
+    const browse = markRaw([base, whiteboardKit({ defaultTool: 'hand' })])
+    const erase = markRaw([base, whiteboardKit({ defaultTool: 'eraser' })])
+    const wrapper = mount(DouFlowEditor, {
+      props: { modelValue: { version: 1, nodes: [], edges: [] }, extensions: browse },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.setProps({ extensions: erase })
+    expect(wrapper.attributes('data-board-tool')).toBe('eraser')
+    await wrapper.setProps({ extensions: browse })
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+  })
+
+  it('keeps the chosen tool when another extension causes setup to run again', async () => {
+    const extensions = markRaw([flowKit(), whiteboardKit({ defaultTool: 'hand' })])
+    const wrapper = mount(DouFlowEditor, {
+      props: { modelValue: { version: 1, nodes: [], edges: [] }, extensions },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.trigger('keydown', { key: 'v' })
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+    const setupOther = vi.fn<() => void>()
+    const other = defineFlowExtension({ name: 'other', setup: setupOther })
+    await wrapper.setProps({ extensions: markRaw([...extensions, other]) })
+    expect(setupOther).toHaveBeenCalledOnce()
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+  })
+
+  it('prefers a shared tool over the default and falls back when a tool is unavailable', async () => {
+    const tool = ref<WhiteboardTool>('hand')
+    const wrapper = mount(DouFlowEditor, {
+      props: {
+        modelValue: { version: 1, nodes: [], edges: [] },
+        extensions: markRaw([flowKit(), whiteboardKit({ tool, defaultTool: 'pen' })]),
+      },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.setProps({
+      readonly: true,
+      extensions: markRaw([flowKit(), whiteboardKit({ defaultTool: 'pen' })]),
+    })
+    expect(wrapper.attributes('data-board-tool')).toBe('select')
+    expect(tool.value).toBe('hand')
+  })
+
   it('draws a shape the size of the dragged box, then goes back to select', async () => {
     const { flow, tool, drag, selection, root } = setup()
     await ticks()

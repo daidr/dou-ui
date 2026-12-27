@@ -243,6 +243,7 @@ const board: FlowDocument = {
 | 名称            | 说明                                                                      | 类型                                                                | 默认值        |
 | --------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------- |
 | `tool`          | 当前工具，和自己的工具栏共享；不传时由内部管理                            | `Ref<WhiteboardTool>`                                               | —             |
+| `defaultTool`   | 每个编辑器的初始工具，传了 `tool` 时以 `tool` 为准                        | `WhiteboardTool`                                                    | `'select'`    |
 | `toolbar`       | 是否显示内置工具栏                                                        | `boolean`                                                           | `true`        |
 | `upload`        | 把图片文件变成要保存的地址，例如上传后返回 URL；也可以返回 `{ src, alt }` | `(file: File) => WhiteboardUploaded \| Promise<WhiteboardUploaded>` | 存为 data URL |
 | `onUploadError` | 每张上传失败的图片调用一次；传了就不再显示默认的错误提示，也不再朗读      | `(file: File, error: unknown) => void`                              | 显示错误提示  |

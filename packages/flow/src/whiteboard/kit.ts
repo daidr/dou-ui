@@ -182,6 +182,8 @@ export interface WhiteboardKitOptions {
    * when left out.
    */
   tool?: Ref<WhiteboardTool>
+  /** Initial tool for each editor when `tool` is omitted. Defaults to `select`. */
+  defaultTool?: WhiteboardTool
   /** The built-in toolbar at the top of the editor. Defaults to `true`. */
   toolbar?: boolean
   /**
@@ -203,6 +205,7 @@ export interface WhiteboardKitOptions {
  * the drawing tools with their keys, and a toolbar. Add it after `flowKit()`.
  */
 export function whiteboardKit(options: WhiteboardKitOptions = {}): FlowExtension {
+  const kit = Symbol('whiteboard')
   return defineFlowExtension({
     name: 'whiteboard',
     nodeTypes: [shapeNode, stickyNode, textNode, inkNode, imageNode],
@@ -225,7 +228,11 @@ export function whiteboardKit(options: WhiteboardKitOptions = {}): FlowExtension
           watch(outer, (tool) => (state.tool.value = tool)),
           watch(state.tool, (tool) => (outer.value = tool)),
         )
+      } else if (options.defaultTool && state.activeKit !== kit) {
+        // Switching kits applies the default; rerunning setup for another extension doesn't.
+        state.tool.value = options.defaultTool
       }
+      state.activeKit = kit
       // the comment tool goes once threads can't be started, every drawing tool once read-only
       stops.push(
         watch(

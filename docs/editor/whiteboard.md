@@ -8,8 +8,10 @@ import '@dou-ui/flow/style'
 import { editorKit } from '@dou-ui/editor'
 import { whiteboardBlock } from '@dou-ui/editor/flow'
 
-const extensions = [editorKit(), whiteboardBlock()]
+const extensions = [editorKit(), whiteboardBlock({ defaultTool: 'hand' })]
 ```
+
+默认打开白板时使用“选择”。上例把 `defaultTool` 设为 `'hand'`（移动画布），从图形上开始拖动也只会平移画布。切换到“选择”后就能移动图形。协同更新不会改变当前工具，打开另一块白板或关闭后重新打开都会从“移动画布”开始。
 
 <DocDemo src="editor/whiteboard" column />
 
@@ -25,7 +27,11 @@ const extensions = [editorKit(), whiteboardBlock()]
 - 点白板右上角的“编辑”；
 - 选中白板后按 `Enter`。
 
-全屏编辑器里有[白板](/flow/whiteboard)的全部工具。按 `Esc` 或点右上角的关闭按钮回到文档，白板保持选中。画布里有选中的图形时，第一次按 `Esc` 只取消选中，再按一次才回到文档。只读的编辑器里，右上角的按钮是“查看”，打开后可以平移和缩放，但不能修改；没有内容的白板在只读时不能打开。
+全屏编辑器里有[白板](/flow/whiteboard)的全部工具。点右上角的关闭按钮即可回到文档，白板保持选中。
+
+焦点在画布上时，按 `Esc` 会先退出当前工具，回到“选择”。如果有选中的图形或连线，再按 `Esc` 会取消选中。在“选择”工具下没有选中项时，按 `Esc` 就会回到文档。例如，上例打开时使用“移动画布”，按一次 `Esc` 切到“选择”，再按一次回到文档。
+
+只读的编辑器里，右上角的按钮是“查看”，打开后可以平移和缩放，但不能修改；没有内容的白板在只读时不能打开。
 
 画布里的修改随时写入文档，`v-model` 和协同编辑的其他人马上能看到。收起或展开分组只改变自己看到的样子，和[折叠块](./toggle-callout)的展开状态一样，不写入文档。
 
@@ -158,15 +164,16 @@ whiteboardBlock({
 
 ### whiteboardBlock 选项
 
-| 名称            | 说明                                                           | 类型                                               | 默认值 |
-| --------------- | -------------------------------------------------------------- | -------------------------------------------------- | ------ |
-| `upload`        | 上传白板里的图片，返回地址或 `{ src, alt }`                    | `(file: File) => WhiteboardUploaded \| Promise<…>` | —      |
-| `onUploadError` | 图片上传失败时调用                                             | `(file: File, error: unknown) => void`             | —      |
-| `height`        | 新白板的高度，单位 px                                          | `number`                                           | `360`  |
-| `html`          | `blocksToHTML` 写在 `<figure>` 里的内容                        | `(board: FlowDocument, block) => string`           | 名称   |
-| `editorProps`   | 传给预览和全屏编辑器的其他属性                                 | `FlowBlockEditorProps`                             | `{}`   |
-| `commentable`   | 图形和连线能否评论，见[评论](#评论)                            | `boolean`                                          | `true` |
-| `menu`          | 斜杠菜单项的图标、说明和搜索关键字，`false` 不在斜杠菜单里出现 | `object \| false`                                  | —      |
+| 名称            | 说明                                                           | 类型                                               | 默认值     |
+| --------------- | -------------------------------------------------------------- | -------------------------------------------------- | ---------- |
+| `defaultTool`   | 每次打开白板时使用的工具                                       | `WhiteboardTool`                                   | `'select'` |
+| `upload`        | 上传白板里的图片，返回地址或 `{ src, alt }`                    | `(file: File) => WhiteboardUploaded \| Promise<…>` | —          |
+| `onUploadError` | 图片上传失败时调用                                             | `(file: File, error: unknown) => void`             | —          |
+| `height`        | 新白板的高度，单位 px                                          | `number`                                           | `360`      |
+| `html`          | `blocksToHTML` 写在 `<figure>` 里的内容                        | `(board: FlowDocument, block) => string`           | 名称       |
+| `editorProps`   | 传给预览和全屏编辑器的其他属性                                 | `FlowBlockEditorProps`                             | `{}`       |
+| `commentable`   | 图形和连线能否评论，见[评论](#评论)                            | `boolean`                                          | `true`     |
+| `menu`          | 斜杠菜单项的图标、说明和搜索关键字，`false` 不在斜杠菜单里出现 | `object \| false`                                  | —          |
 
 ### flowBlock 选项
 

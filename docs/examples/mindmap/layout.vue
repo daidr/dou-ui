@@ -104,9 +104,11 @@ const options = [
 
 <template>
   <div style="width: 100%">
-    <DouSpace wrap>
-      <DouSegmentedControl v-model="layout" :options="options" />
-      <DouButton @click="map?.focusNode('contrast')">定位「文字对比度」</DouButton>
+    <DouSpace wrap style="margin-bottom: 8px">
+      <DouSegmentedControl v-model="layout" size="sm" :options="options" />
+      <DouButton size="sm" variant="soft" @click="map?.focusNode('contrast')">
+        定位「对比度」
+      </DouButton>
     </DouSpace>
     <DouMindMap
       ref="map"

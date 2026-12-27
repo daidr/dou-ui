@@ -205,8 +205,7 @@ export interface WhiteboardKitOptions {
  * the drawing tools with their keys, and a toolbar. Add it after `flowKit()`.
  */
 export function whiteboardKit(options: WhiteboardKitOptions = {}): FlowExtension {
-  // Changing another extension can run setup again on the same editor.
-  const initialized = new WeakSet<FlowEditorContext>()
+  const kit = Symbol('whiteboard')
   return defineFlowExtension({
     name: 'whiteboard',
     nodeTypes: [shapeNode, stickyNode, textNode, inkNode, imageNode],
@@ -229,10 +228,11 @@ export function whiteboardKit(options: WhiteboardKitOptions = {}): FlowExtension
           watch(outer, (tool) => (state.tool.value = tool)),
           watch(state.tool, (tool) => (outer.value = tool)),
         )
-      } else if (options.defaultTool && !initialized.has(ctx)) {
-        initialized.add(ctx)
+      } else if (options.defaultTool && state.activeKit !== kit) {
+        // Switching kits applies the default; rerunning setup for another extension doesn't.
         state.tool.value = options.defaultTool
       }
+      state.activeKit = kit
       // the comment tool goes once threads can't be started, every drawing tool once read-only
       stops.push(
         watch(

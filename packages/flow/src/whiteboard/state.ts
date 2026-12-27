@@ -7,6 +7,8 @@ import type { WhiteboardShapeTool, WhiteboardTool } from './model'
 
 /** What the board's pieces share within one editor. */
 export interface WhiteboardState {
+  /** The last whiteboard kit set up in this editor. */
+  activeKit?: symbol
   tool: Ref<WhiteboardTool>
   /** Keeps the tool after drawing, instead of going back to select. */
   locked: Ref<boolean>

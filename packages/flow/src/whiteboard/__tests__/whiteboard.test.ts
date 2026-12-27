@@ -114,6 +114,22 @@ function setup(
 }
 
 describe('whiteboard tools', () => {
+  it('restores the original kit’s default when switching back from another whiteboard kit', async () => {
+    const base = flowKit()
+    const browse = markRaw([base, whiteboardKit({ defaultTool: 'hand' })])
+    const erase = markRaw([base, whiteboardKit({ defaultTool: 'eraser' })])
+    const wrapper = mount(DouFlowEditor, {
+      props: { modelValue: { version: 1, nodes: [], edges: [] }, extensions: browse },
+    })
+    mounted.push(wrapper)
+    await ticks()
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+    await wrapper.setProps({ extensions: erase })
+    expect(wrapper.attributes('data-board-tool')).toBe('eraser')
+    await wrapper.setProps({ extensions: browse })
+    expect(wrapper.attributes('data-board-tool')).toBe('hand')
+  })
+
   it('keeps the chosen tool when another extension causes setup to run again', async () => {
     const extensions = markRaw([flowKit(), whiteboardKit({ defaultTool: 'hand' })])
     const wrapper = mount(DouFlowEditor, {

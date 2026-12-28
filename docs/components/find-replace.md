@@ -39,17 +39,18 @@
 
 ### Props
 
-| 名称        | 说明                                                                 | 类型      | 默认值  |
-| ----------- | -------------------------------------------------------------------- | --------- | ------- |
-| `search`    | 要查找的文字，用 `v-model:search`                                    | `string`  | `''`    |
-| `replace`   | 替换成的文字，用 `v-model:replace`                                   | `string`  | `''`    |
-| `replacing` | 是否显示替换框，用 `v-model:replacing`                               | `boolean` | `false` |
-| `count`     | 一共有几处                                                           | `number`  | `0`     |
-| `current`   | 当前是第几处，从 0 开始；没有时为 `-1`                               | `number`  | `-1`    |
-| `capped`    | 实际不止 `count` 处，结果数显示为“超过 …个”                          | `boolean` | `false` |
-| `searching` | 正在查找（比如等输入停顿后再查），结果数先留空                       | `boolean` | `false` |
-| `error`     | 无法查找的原因，比如正则表达式写错了；显示在结果数的位置，查找框变红 | `string`  | —       |
-| `readonly`  | 只查找，没有替换框                                                   | `boolean` | `false` |
+| 名称           | 说明                                                                 | 类型      | 默认值  |
+| -------------- | -------------------------------------------------------------------- | --------- | ------- |
+| `search`       | 要查找的文字，用 `v-model:search`                                    | `string`  | `''`    |
+| `replace`      | 替换成的文字，用 `v-model:replace`                                   | `string`  | `''`    |
+| `replacing`    | 是否显示替换框，用 `v-model:replacing`                               | `boolean` | `false` |
+| `count`        | 一共有几处                                                           | `number`  | `0`     |
+| `current`      | 当前是第几处，从 0 开始；没有时为 `-1`                               | `number`  | `-1`    |
+| `capped`       | 实际不止 `count` 处，结果数显示为“超过 …个”                          | `boolean` | `false` |
+| `searching`    | 正在查找（比如等输入停顿后再查），结果数先留空                       | `boolean` | `false` |
+| `error`        | 无法查找的原因，比如正则表达式写错了；显示在结果数的位置，查找框变红 | `string`  | —       |
+| `findShortcut` | 面板内按 `Ctrl/⌘+F` 时聚焦查找框。设为 `false` 时交给页面处理        | `boolean` | `true`  |
+| `readonly`     | 只查找，没有替换框                                                   | `boolean` | `false` |
 
 ### Events
 

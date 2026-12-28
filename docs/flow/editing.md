@@ -94,6 +94,8 @@ const runFromHere = defineFlowExtension({
 
 ## 工具栏
 
+窄屏上，选区工具栏保持单行，渐隐的一侧还有更多操作。左右滑动或按住 `Shift` 滚动滚轮即可查看，按 `Tab` 时工具栏会跟随焦点滚动。
+
 选中节点后，上方会出现一排按钮：复制一份、删除和打开节点菜单的“更多”。扩展用 `toolbarItems` 加按钮，拖动和连线时不显示。只读时只显示写了 `showWhenReadonly: true` 的按钮（如内置的“评论”），没有这样的按钮时整个工具栏都不出现。不需要内置按钮时用 `flowKit({ toolbar: false })`。
 
 只选中连线时，工具栏出现在连线上方，内置一个删除按钮，并尽量不盖住旁边的节点；扩展用 `edgeToolbarItems(ctx, edges)` 加按钮。

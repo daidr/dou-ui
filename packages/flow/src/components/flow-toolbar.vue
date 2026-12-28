@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PaletteIcon } from '@dou-ui/icons'
-import { DouColorPanel, DouPopover, DouTooltip } from 'dou-ui'
+import { DouColorPanel, DouPopover, DouTooltip, ToolbarScroll, useElementSize } from 'dou-ui'
 import {
   computed,
   nextTick,
@@ -214,16 +214,8 @@ watch(
   { immediate: true },
 )
 
-const el = useTemplateRef<HTMLElement>('el')
-const box = ref({ width: 0, height: 0 })
-
-watch(
-  [el, () => props.groups],
-  () => {
-    if (el.value) box.value = { width: el.value.offsetWidth, height: el.value.offsetHeight }
-  },
-  { flush: 'post' },
-)
+const el = useTemplateRef<InstanceType<typeof ToolbarScroll>>('el')
+const box = useElementSize(() => el.value?.$el, { box: 'border-box' })
 
 /** Room between the toolbar and the selection, and the editor's edges. */
 const GAP = 8
@@ -264,7 +256,8 @@ function overlays() {
 // Above the selection, below it when there is no room or it would cover
 // something floating there, kept inside the editor.
 const place = computed(() => {
-  const { width, height } = box.value
+  const width = box.width.value
+  const height = box.height.value
   const { anchor, size } = props
   const left = Math.min(Math.max(anchor.x - width / 2, GAP), size.width - width - GAP)
   const above = anchor.top - GAP - height
@@ -315,12 +308,11 @@ watch(hidden, (isHidden) => {
 </script>
 
 <template>
-  <div
+  <ToolbarScroll
     v-show="!hidden"
     ref="el"
     class="dou-flow-toolbar"
-    role="toolbar"
-    :aria-label="messages.toolbar"
+    :label="messages.toolbar"
     :style="style"
   >
     <template v-for="(group, i) in groups" :key="i">
@@ -486,5 +478,5 @@ watch(hidden, (isHidden) => {
         </DouTooltip>
       </template>
     </template>
-  </div>
+  </ToolbarScroll>
 </template>

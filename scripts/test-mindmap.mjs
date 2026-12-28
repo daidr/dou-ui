@@ -6,6 +6,55 @@ import { createServer } from 'vite'
 const rowCount = (bar) =>
   bar.locator('button').evaluateAll((nodes) => new Set(nodes.map((el) => el.offsetTop)).size)
 
+async function checkResults(editor, input) {
+  const canvas = await editor.boundingBox()
+  const panel = await editor.getByRole('search').boundingBox()
+  assert.ok(
+    panel.y >= canvas.y && panel.y + panel.height <= canvas.y + canvas.height,
+    'find panel on canvas with comments',
+  )
+  for (const [id, key] of [
+    ['0', null],
+    ['1', 'Enter'],
+    ['0', 'Shift+Enter'],
+  ]) {
+    if (key) await input.press(key)
+    await editor.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    const hit = await editor.locator('[data-node-id="' + id + '"]').boundingBox()
+    assert.ok(
+      hit.x >= canvas.x &&
+        hit.x + hit.width <= canvas.x + canvas.width &&
+        hit.y >= canvas.y &&
+        hit.y + hit.height <= canvas.y + canvas.height,
+      'result in view',
+    )
+    assert.ok(
+      hit.y >= panel.y + panel.height ||
+        hit.y + hit.height <= panel.y ||
+        hit.x + hit.width <= panel.x ||
+        hit.x >= panel.x + panel.width,
+      'result clear of search',
+    )
+  }
+}
+
+async function swipe(page, strip) {
+  const session = await page.context().newCDPSession(page)
+  await strip.scrollIntoViewIfNeeded()
+  const r = await strip.boundingBox()
+  const move = (type, x) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x === null ? [] : [{ x: r.x + x, y: r.y + r.height / 2 }],
+    })
+  await move('touchStart', r.width - 6)
+  for (let i = 1; i <= 8; i++) await move('touchMove', r.width - 6 - (i * (r.width - 12)) / 8)
+  await move('touchEnd', null)
+  await session.detach()
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url))
 const server = await createServer({
   configFile: `${root}playground/vite.config.ts`,
@@ -60,6 +109,30 @@ try {
       if (forward) await bar.locator('.has-more-left:not(.has-more-right)').waitFor()
     }
   }
+  // Reach controls through the same Tab sequence as a keyboard user.
+  for (const id of ['flow', 'board']) {
+    const editor = page.locator('#' + id)
+    await editor.focus()
+    const order = id === 'board' ? ['box', '0', '1'] : ['0', '1']
+    for (const node of order) {
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.nodeId), node)
+    }
+    await page.keyboard.press('Tab')
+    assert.ok(
+      await editor
+        .locator('.dou-flow-controls button:enabled')
+        .first()
+        .evaluate((el) => el === document.activeElement),
+    )
+    for (const node of order.toReversed()) {
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.nodeId), node)
+    }
+    await page.keyboard.press('Shift+Tab')
+    assert.ok(await editor.evaluate((el) => el === document.activeElement))
+    await page.keyboard.press('Escape')
+  }
   // A tool shortcut scrolls the whiteboard row even when focus stays on the canvas.
   const board = page.locator('#board')
   await board.focus()
@@ -108,6 +181,7 @@ try {
     await page.keyboard.press('ControlOrMeta+f')
     const input = editor.getByRole('textbox').first()
     await input.fill('项目')
+    await checkResults(editor, input)
     assert.equal(
       await input.evaluate((el) => getComputedStyle(el).fontFamily),
       await editor.evaluate((el) => getComputedStyle(el).fontFamily),
@@ -116,6 +190,41 @@ try {
     await editor.getByRole('search').waitFor({ state: 'hidden' })
     assert.ok(await editor.evaluate((el) => el === document.activeElement))
   }
+  const keyboardMap = page.locator('#pan')
+  const focusedTopic = keyboardMap.getByRole('treeitem')
+  const percentText = keyboardMap.locator('.dou-mind-map__percent')
+  const horizontal = await focusedTopic.evaluate((el) => {
+    const scroll = (deltaY) =>
+      el.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY,
+          deltaX: 1,
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+        }),
+      )
+    for (let i = 0; i < 8; i++) scroll(-1)
+    return scroll(0)
+  })
+  assert.ok(horizontal)
+  assert.equal(await percentText.textContent(), '102%')
+  await focusedTopic.focus()
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.keyboard.press('ControlOrMeta+=')
+  assert.equal(await percentText.textContent(), '125%')
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.keyboard.press('ControlOrMeta+f')
+  const field = keyboardMap.getByRole('textbox')
+  assert.ok(await field.evaluate((el) => el === document.activeElement))
+  assert.ok(
+    await field.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    ),
+  )
+  await field.press('Escape')
   for (const id of ['pan', 'short']) {
     const map = page.locator(`#${id}`)
     await map.getByRole('button', { name: '搜索主题' }).click()
@@ -193,6 +302,72 @@ try {
   assert.ok(result.x >= side.x && result.x + result.width <= side.x + side.width)
   assert.equal(await page.evaluate(() => window.sidebarMap.focusNode('leaf')), true)
   assert.equal(await page.evaluate(() => document.activeElement.dataset.id), 'leaf')
+  const touch = await browser.newPage({
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    viewport: { width: 520, height: 900 },
+  })
+  await touch.goto(page.url())
+  const touchBoard = touch.locator('#board')
+  await touchBoard.evaluate((el) => {
+    el.style.minWidth = '220px'
+    el.style.minHeight = '340px'
+  })
+  await touchBoard.scrollIntoViewIfNeeded()
+  await touchBoard.locator('[data-node-id="box"]').tap()
+  const selectionBar = touchBoard.locator('.dou-flow-toolbar')
+  const selectionStrip = selectionBar.locator('.dou-canvas-toolbar__scroll')
+  await selectionBar.locator('.has-more-right').waitFor()
+  const area = await touchBoard.boundingBox()
+  const selection = await selectionBar.boundingBox()
+  assert.ok(selection.x >= area.x && selection.x + selection.width <= area.x + area.width)
+  assert.equal(await rowCount(selectionBar), 1)
+  await swipe(touch, selectionStrip)
+  await selectionBar.locator('.has-more-left:not(.has-more-right)').waitFor()
+  const more = await selectionBar.locator('button').last().boundingBox()
+  assert.ok(more.x + more.width <= selection.x + selection.width)
+  await touchBoard.evaluate((el) => {
+    el.style.minWidth = '375px'
+    el.style.minHeight = ''
+  })
+  await touchBoard.focus()
+  await touch.keyboard.press('Escape')
+  await touch.keyboard.press('ControlOrMeta+f')
+  const touchInput = touchBoard.getByRole('textbox').first()
+  await touchInput.fill('项目')
+  await checkResults(touchBoard, touchInput)
+  const touchMap = touch.locator('#pan')
+  await touchMap.scrollIntoViewIfNeeded()
+  const title = touchMap.getByRole('treeitem')
+  const beforePinch = await title.boundingBox()
+  const cx = beforePinch.x + beforePinch.width / 2
+  const cy = beforePinch.y + beforePinch.height / 2
+  const session = await touch.context().newCDPSession(touch)
+  const pinch = (type, distance, shift) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: distance
+        ? [-1, 1].map((direction, id) => ({ id, x: cx + shift + direction * distance, y: cy }))
+        : [],
+    })
+  // Both fingers start on a topic. Follow their midpoint as it moves.
+  await pinch('touchStart', 42, 0)
+  await pinch('touchMove', 63, 10)
+  await pinch('touchMove', 84, 20)
+  await pinch('touchEnd', 0, 0)
+  await session.detach()
+  const afterPinch = await title.boundingBox()
+  assert.ok(Math.abs(afterPinch.width / beforePinch.width - 2) < 0.01)
+  assert.ok(Math.abs(afterPinch.x + afterPinch.width / 2 - cx - 20) < 1)
+  const touchStrip = touch.locator('#wrap .dou-canvas-toolbar__scroll')
+  await touch.locator('#wrap').evaluate((el) => (el.style.width = '124px'))
+  const scene = touch.locator('#wrap [role=tree]')
+  await touchStrip.locator('button').first().waitFor()
+  await touch.locator('#wrap .has-more-right').waitFor()
+  const beforeSwipe = await scene.evaluate((el) => el.style.transform)
+  await swipe(touch, touchStrip)
+  await touch.locator('#wrap .has-more-left').waitFor()
+  assert.equal(await scene.evaluate((el) => el.style.transform), beforeSwipe)
   process.stdout.write(
     'PASS Canvas toolbar scrolling, mind map zoom, search clearance, fitting and pan position\n',
   )

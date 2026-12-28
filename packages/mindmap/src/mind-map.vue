@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { DouConfigProvider, DouFindReplace, DouTooltip, ToolbarScroll, useLocale } from 'dou-ui'
+import {
+  DouConfigProvider,
+  DouFindReplace,
+  DouTooltip,
+  ToolbarScroll,
+  isComposing,
+  useLocale,
+} from 'dou-ui'
 import { FocusIcon, MinusIcon, PlusIcon, SearchIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
 import { maxZoom, minZoom, useViewport } from './viewport'
@@ -92,6 +99,7 @@ const {
   drag,
   start,
   move,
+  end,
   pin,
   reset,
 } = useViewport(visible, active)
@@ -166,6 +174,19 @@ function activate(item: Topic, event: MouseEvent) {
 }
 function keydown(e: KeyboardEvent, item: Topic, i: number) {
   syncFocusRing(item, e)
+  if (isComposing(e)) return
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.length === 1) {
+    const key = e.key.toLowerCase()
+    if (key === 'f' && showSearch.value && !slots.toolbar) {
+      if (searchOpen.value) panel.value?.focus()
+      else toggleSearch()
+    } else if (key === '+' || key === '=') api.zoomIn()
+    else if (key === '-') api.zoomOut()
+    else if (key === '0') zoomTo(1)
+    else return
+    e.preventDefault()
+    return
+  }
   const items = visible.value
   let target: Topic | undefined
   switch (e.key) {
@@ -346,6 +367,7 @@ defineExpose<MindMapExpose>(api)
             :count="resultCount"
             :current="currentResult - 1"
             readonly
+            :find-shortcut="false"
             @previous="api.previousResult"
             @next="api.nextResult"
             @close="toggleSearch"
@@ -420,7 +442,9 @@ defineExpose<MindMapExpose>(api)
       :class="{ 'is-dragging': drag }"
       @pointerdown="start"
       @pointermove="move"
-      @lostpointercapture="drag = undefined"
+      @pointerup="end"
+      @pointercancel="end"
+      @lostpointercapture="end"
       @wheel="wheel"
     >
       <div

@@ -36,14 +36,32 @@
       const editors = ['flow', 'board'].map((id) => {
         const board = id === 'board'
         const extensions = board ? [flowKit(), whiteboardKit()] : [flowKit()]
+        const nodes = ['项目甲', '项目乙'].map((text, i) => ({
+          id: String(i),
+          x: 280 + 400 * i,
+          y: 110,
+          width: 88,
+          ...(board ? { type: 'text', data: { text } } : { data: { label: text } }),
+        }))
+        if (board)
+          nodes.unshift({
+            id: 'box',
+            type: 'shape',
+            x: 30,
+            y: 120,
+            width: 100,
+            height: 60,
+            data: { shape: 'rect' },
+          })
         return h(
           DouFlowEditor,
           {
             id,
-            style: { width: '124px', height: '200px' },
+            style: { width: '124px', height: '220px' },
+            comments: [],
             extensions,
             readonly: !board,
-            modelValue: { version: 1, nodes: [], edges: [] },
+            modelValue: { version: 1, nodes, edges: [] },
           },
           () => h(DouFlowControls),
         )

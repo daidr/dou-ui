@@ -123,6 +123,60 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
+  it('scales with wheel distance and leaves unmodified and horizontal scrolling alone', () => {
+    sizedViewport()
+    const wrapper = setup({ data: { id: 'r', label: '主题' } })
+    const api = wrapper.vm as unknown as MindMapExpose
+    const viewport = wrapper.get('.dou-mind-map__viewport').element
+    function wheel(options: WheelEventInit) {
+      // happy-dom's WheelEvent omits the MouseEvent modifiers.
+      const event = new WheelEvent('wheel', { cancelable: true, ...options })
+      return viewport.dispatchEvent(
+        Object.assign(event, {
+          ctrlKey: options.ctrlKey ?? true,
+          metaKey: options.metaKey ?? false,
+        }),
+      )
+    }
+    expect(wheel({ deltaY: 0, deltaX: 10 })).toBe(true)
+    expect(wheel({ deltaY: 40, ctrlKey: false })).toBe(true)
+    expect(api.scale).toBe(1)
+    for (let i = 0; i < 8; i++) expect(wheel({ deltaY: -1 })).toBe(false)
+    expect(api.scale).toBeCloseTo(2 ** (8 / 240), 6)
+    wheel({ ctrlKey: false, metaKey: true, deltaMode: 1, deltaY: 0.5 })
+    expect(api.scale).toBeCloseTo(1, 6)
+    wheel({ deltaMode: 2, deltaY: -1 })
+    expect(api.scale).toBeCloseTo(2 ** (100 / 240), 6)
+  })
+  it.each(['ctrlKey', 'metaKey'])('handles %s shortcuts on topics only', async (mod) => {
+    sizedViewport()
+    const wrapper = setup({ data: { id: 'r', label: '主题' } })
+    const api = wrapper.vm as unknown as MindMapExpose
+    const topic = wrapper.get<HTMLElement>('[data-id=r]').element
+    const press = (target: Element, key: string) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key, [mod]: true, bubbles: true, cancelable: true }),
+      )
+    topic.focus()
+    expect(press(topic, '=')).toBe(false)
+    expect(api.scale).toBe(1.25)
+    expect(press(topic, '-')).toBe(false)
+    expect(api.scale).toBe(1)
+    expect(press(topic, '+')).toBe(false)
+    expect(press(topic, '0')).toBe(false)
+    expect(api.scale).toBe(1)
+    expect(press(topic, 'f')).toBe(false)
+    await nextTick()
+    await nextTick()
+    const input = wrapper.get('input').element
+    expect(document.activeElement).toBe(input)
+    for (const key of ['f', '+', '-', '0']) {
+      expect(press(input, key)).toBe(true)
+      expect(press(document.body, key)).toBe(true)
+    }
+    await wrapper.setProps({ toolbar: { search: false } })
+    expect(press(topic, 'f')).toBe(true)
+  })
   it('disables zoom at both limits and resets to 100% around the viewport center', async () => {
     sizedViewport()
     const wrapper = setup({ data: { id: 'root', label: '项目' } })

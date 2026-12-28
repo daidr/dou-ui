@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { canJoin, displacedEdges, joinRefusal, reaches, typesMatch } from '../core/connect'
 import { flowOrder } from '../core/order'
 import { bezierPath } from '../core/edge-types'
-import { clampPan, intersectsTurned, snapBox, turnedBox } from '../core/geometry'
+import { clampPan, intersectsTurned, resultRoom, snapBox, turnedBox } from '../core/geometry'
 import { defineNodeType, nodeBounds, resizeOf } from '../core/node-types'
 import { FlowHistory } from '../core/history'
 import type { FlowDocument } from '../core/model'
@@ -381,5 +381,30 @@ describe('clampPan', () => {
 
   it('leaves the view alone before the editor has a size', () => {
     expect(clampPan(at(1e9, 0), at(0, 0), content, { width: 0, height: 0 })).toEqual(at(1e9, 0))
+  })
+})
+
+describe('search placement', () => {
+  const view = { x: 0, y: 0, width: 375, height: 220 }
+  const find = { ...view, height: 152 }
+  const controls = { x: 0, y: 170, width: 250, height: 50 }
+  const node = { ...view, width: 88, height: 32 }
+  it('preserves the canvas center on a large screen', () => {
+    const large = { ...view, width: 900, height: 600 }
+    expect(resultRoom(large, [find, controls], node, 1)).toEqual(large)
+  })
+  it('uses the gap next to the controls, even with overlapping panels', () => {
+    expect(resultRoom(view, [find, controls, { ...find, width: 200 }], node, 1)).toEqual({
+      x: 250,
+      y: 152,
+      width: 125,
+      height: 68,
+    })
+    expect(resultRoom(view, [find, controls], { ...node, width: 280, height: 30 }, 0.5)).toEqual({
+      x: 0,
+      y: 152,
+      width: 375,
+      height: 18,
+    })
   })
 })

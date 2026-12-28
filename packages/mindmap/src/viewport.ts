@@ -8,6 +8,7 @@ import {
   watch,
   type Ref,
 } from 'vue'
+import { canvasWheelFactor, createCanvasPinch } from 'dou-ui'
 import { arrange, type Box, type Topic } from './layout'
 
 export const minZoom = 0.1
@@ -294,40 +295,81 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     return true
   }
 
+  function clampZoom(target: number) {
+    return Math.max(Math.min(minZoom, scale.value), Math.min(maxZoom, target))
+  }
   function zoomTo(target: number, px = width / 2, py = (bottom + inset) / 2) {
     if (!viewport.value) return
-    const z = Math.max(Math.min(minZoom, scale.value), Math.min(maxZoom, target))
+    const z = clampZoom(target)
     x.value = px - ((px - x.value) * z) / scale.value
     y.value = py - ((py - y.value) * z) / scale.value
     scale.value = z
     setMode('manual')
   }
   function wheel(event: WheelEvent) {
-    if (!(event.ctrlKey || event.metaKey)) return
+    if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return
     event.preventDefault()
     const rect = viewport.value!.getBoundingClientRect()
     zoomTo(
-      scale.value * (event.deltaY < 0 ? 1.15 : 1 / 1.15),
+      scale.value * canvasWheelFactor(event, viewport.value!.clientHeight),
       event.clientX - rect.left,
       event.clientY - rect.top,
     )
   }
   const drag = shallowRef<{ id: number; x: number; y: number }>()
+  const touches = new Map<number, { x: number; y: number }>()
+  let pinch: ReturnType<typeof createCanvasPinch> | undefined
+  function local(clientX: number, clientY: number) {
+    const rect = viewport.value!.getBoundingClientRect()
+    return { x: clientX - rect.left, y: clientY - rect.top }
+  }
   function start(event: PointerEvent) {
-    if (
-      event.button !== 0 ||
-      !event.isPrimary ||
-      (event.target as Element).closest('[role="treeitem"]')
-    )
-      return
+    if (event.button !== 0) return
+    if (event.pointerType === 'touch') {
+      if (event.isPrimary) {
+        touches.clear()
+        pinch = undefined
+        drag.value = undefined
+      }
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2) {
+        drag.value = undefined
+        for (const id of touches.keys()) viewport.value!.setPointerCapture(id)
+        pinch = createCanvasPinch(
+          touches,
+          local,
+          { x: x.value, y: y.value, zoom: scale.value },
+          clampZoom,
+        )
+        return
+      }
+    }
+    if (!event.isPrimary || (event.target as Element).closest('[role="treeitem"]')) return
     viewport.value!.setPointerCapture(event.pointerId)
     drag.value = { id: event.pointerId, x: event.clientX - x.value, y: event.clientY - y.value }
   }
   function move(event: PointerEvent) {
+    if (touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (pinch) {
+        const next = pinch()
+        setMode('manual')
+        x.value = next.x
+        y.value = next.y
+        scale.value = next.zoom
+        return
+      }
+    }
     if (drag.value?.id !== event.pointerId) return
     setMode('manual')
     x.value = event.clientX - drag.value.x
     y.value = event.clientY - drag.value.y
+  }
+  function end(event: PointerEvent) {
+    // Implicit capture on a topic transfers to the viewport at pinch start.
+    if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return
+    if (drag.value?.id === event.pointerId) drag.value = undefined
+    if (touches.delete(event.pointerId) && touches.size < 2) pinch = undefined
   }
   return {
     tools,
@@ -345,6 +387,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     drag,
     start,
     move,
+    end,
     pin: () => setMode('manual'),
     reset: () => setMode('initial'),
   }

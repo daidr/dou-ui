@@ -1179,13 +1179,7 @@
   /* the toolbar over the selected nodes */
   .dou-flow-toolbar {
     position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--dou-color-border);
-    border-radius: calc(var(--dou-radius-control) + 2px);
-    background-color: var(--dou-color-bg-surface);
+    max-width: calc(100% - 16px);
     box-shadow: var(--dou-shadow-md);
 
     /* a finger needs a bigger target */

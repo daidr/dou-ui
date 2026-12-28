@@ -13,6 +13,7 @@ import {
   DouEmpty,
   DouForm,
   DouFormItem,
+  DouInfiniteScroll,
   DouInput,
   DouResult,
   dialog,
@@ -36,23 +37,37 @@ const answered = ref<string | number>()
 createApp({
   setup() {
     const open = ref(true)
-    if (scene === 'wide') {
+    if (scene === 'wide' || scene === 'infinite') {
       const title = '文件列表'
-      const content = () =>
+      const cell = (label: string) => (params.has('plain') ? label : [h(DouButton, () => label)])
+      const table = () =>
         h('table', { style: { minWidth: '640px', height: '120px' } }, [
           h('tbody', [
             h('tr', [
-              h('td', [h(DouButton, () => '首列')]),
+              h('td', cell('首列')),
               h('td', file),
-              h('td', { style: { textAlign: 'right' } }, [h(DouButton, () => '末列')]),
+              h('td', { style: { textAlign: 'right' } }, cell('末列')),
             ]),
           ]),
         ])
-      if (params.has('prompt')) {
-        void dialog.prompt({ title, content, bodyPadding: 'none' })
+      const count = ref(20)
+      const load = () => {
+        count.value += 20
+      }
+      const list = () =>
+        h(DouInfiniteScroll, { load }, () =>
+          Array.from({ length: count.value }, (_, i) =>
+            h('div', { style: { lineHeight: '40px' } }, `文件 ${i + 1}`),
+          ),
+        )
+      const content = scene === 'wide' ? table : list
+      const dialogProps = { title, width: 720, bodyPadding: 'none' as const }
+      if (params.has('prompt') || params.has('alert')) {
+        void dialog[params.has('prompt') ? 'prompt' : 'alert']({ ...dialogProps, content })
         return () => null
       }
-      return () => h(DouDialog, { title, open: true, bodyPadding: 'none' }, content)
+      return () =>
+        h(DouDialog, { ...dialogProps, open: true, fullscreen: params.has('fullscreen') }, content)
     }
     if (scene === 'message')
       return () =>

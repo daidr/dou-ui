@@ -70,6 +70,29 @@ describe('dialog', () => {
     answer.close()
   })
 
+  it('keeps grouped VNode children and drops the description when every group is empty', async () => {
+    const show = ref(true)
+    const content = vi.fn<() => VNodeChild>(() => [
+      [null, createCommentVNode()],
+      [[show.value ? h('strong', '确认删除？') : false]],
+    ])
+    const answer = dialog.confirm({ content, bodyPadding: 'none' })
+    await settle()
+    const box = panel()!
+    const description = () => document.getElementById(box.getAttribute('aria-describedby')!)
+    expect(description()?.querySelector('strong')?.textContent).toBe('确认删除？')
+    show.value = false
+    await settle()
+    expect(box.hasAttribute('aria-describedby')).toBe(false)
+    expect(box.querySelector('.is-flush, .dou-dialog-box__content')).toBeNull()
+    show.value = true
+    await settle()
+    expect(description()?.textContent).toBe('确认删除？')
+    expect(box.querySelector('.is-flush')).not.toBeNull()
+    expect(content).toHaveBeenCalledTimes(3)
+    answer.close()
+  })
+
   it('uses a single render result for both the layout and the reactive message', async () => {
     const count = ref<number | null>(null)
     const content = vi.fn<() => VNodeChild>(() => count.value)

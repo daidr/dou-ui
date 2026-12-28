@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, useTemplateRef } from 'vue'
 import { isComposing } from '../../utils/keyboard'
 import { useNamespace } from '../../utils/namespace'
 import { rendersSomething, SlotNodes } from '../../utils/slot'
@@ -8,6 +8,7 @@ import { DouButton } from '../button'
 import { useLocale } from '../config-provider/use-config'
 import { DouInput } from '../input'
 import DialogComponent from './dialog.vue'
+import { useHorizontalTabIndex } from './use-horizontal-tab-index'
 import type { HTMLAttributes } from 'vue'
 import type { WithAttributes } from '../../utils/install'
 import type { DialogBoxState } from './dialog-api'
@@ -50,6 +51,8 @@ const hasContent = computed(() =>
     : !!props.options.content,
 )
 const flush = computed(() => props.options.bodyPadding === 'none' && hasContent.value)
+const message = useTemplateRef<HTMLElement>('message')
+const messageTabIndex = useHorizontalTabIndex(message, () => open.value && flush.value)
 const tone = computed(() => props.options.tone)
 const danger = computed(() => tone.value === 'danger')
 const Icon = () => (tone.value && tone.value !== 'neutral' ? toneIcon(tone.value) : null)
@@ -134,7 +137,13 @@ props.controller.close = () => {
         >
           {{ options.title }}
         </div>
-        <div v-if="hasContent" :id="`${id}-content`" :class="ns.e('content')">
+        <div
+          v-if="hasContent"
+          :id="`${id}-content`"
+          ref="message"
+          :class="ns.e('content')"
+          :tabindex="messageTabIndex"
+        >
           <SlotNodes :nodes="renderedContent" />
         </div>
         <div v-if="kind === 'prompt'" :class="ns.e('field')">

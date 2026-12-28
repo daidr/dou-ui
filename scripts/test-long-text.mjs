@@ -130,6 +130,51 @@ async function checkWideDialog(page, url) {
   )
 }
 
+async function checkPlainTable(page, url, box) {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  const region = box ? '.dou-dialog-box__content' : '.dou-dialog__body'
+  const control = box ? '.dou-dialog-box__confirm' : '.dou-dialog__close'
+  await page.locator(`${region}[tabindex="0"]`).waitFor({ timeout: 3000 })
+  if (!box) {
+    assert.ok(await page.locator('.dou-dialog__panel:focus').count())
+    await page.keyboard.press('Tab')
+  }
+  assert.ok(await page.locator(`${control}:focus`).count())
+  await page.keyboard.press('Tab')
+  assert.ok(await page.locator(`${region}:focus`).count())
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector).scrollLeft > 0,
+    region,
+    { timeout: 3000 },
+  )
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    assert.ok(await page.locator(`${control}:focus`).count())
+    await page.keyboard.press(key)
+    assert.ok(await page.locator(`${region}:focus`).count())
+  }
+  await page.setViewportSize({ width: 840, height: 640 })
+  await page.locator(`${region}:not([tabindex])`).waitFor({ timeout: 3000 })
+}
+
+async function checkInfiniteDialog(page, url, fullscreen) {
+  await page.setViewportSize({ width: 360, height: 480 })
+  await page.goto(url)
+  await page.getByText('文件 20', { exact: true }).waitFor()
+  const next = page.getByText('文件 21', { exact: true })
+  assert.equal(await next.count(), 0)
+  const scroller = page.locator(fullscreen ? '.dou-dialog__body' : '.dou-dialog')
+  assert.ok(
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+      return el.scrollTop > 0
+    }),
+  )
+  await next.waitFor({ timeout: 3000 })
+}
+
 let browser
 try {
   await server.listen()
@@ -247,6 +292,14 @@ try {
   }
   for (const scene of ['wide', 'wide&prompt']) {
     await checkWideDialog(page, url + scene)
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['wide&plain', 'wide&plain&alert']) {
+    await checkPlainTable(page, url + scene, scene.includes('alert'))
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['infinite', 'infinite&alert', 'infinite&fullscreen']) {
+    await checkInfiniteDialog(page, url + scene, scene.includes('fullscreen'))
     process.stdout.write(`PASS ${scene}\n`)
   }
   assert.deepEqual(errors, [])

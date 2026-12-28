@@ -38,6 +38,7 @@ const invalid = ref(false)
 const error = ref('')
 
 const kind = computed(() => props.options.kind)
+const flush = computed(() => props.options.bodyPadding === 'none' && !!props.options.content)
 const tone = computed(() => props.options.tone)
 const danger = computed(() => tone.value === 'danger')
 const Icon = () => (tone.value && tone.value !== 'neutral' ? toneIcon(tone.value) : null)
@@ -104,6 +105,7 @@ props.controller.close = () => {
     v-model:open="open"
     :class="[ns.b(), tone && ns.m(tone)]"
     :width="options.width ?? 420"
+    :body-padding="flush ? 'none' : 'default'"
     :closable="false"
     :close-on-mask="options.closeOnMask ?? false"
     :close-on-escape="options.closeOnEscape ?? true"
@@ -113,7 +115,7 @@ props.controller.close = () => {
     :aria-describedby="options.content ? `${id}-content` : undefined"
     @closed="emit('closed')"
   >
-    <div :class="ns.e('main')">
+    <div :class="[ns.e('main'), ns.is('flush', flush)]">
       <span v-if="tone && tone !== 'neutral'" :class="ns.e('icon')"><Icon /></span>
       <div :class="ns.e('text')">
         <div

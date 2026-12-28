@@ -1,5 +1,6 @@
 import type { Component, VNodeChild } from 'vue'
 import type { Tone } from '../../utils/types'
+import type { DialogBodyPadding } from './dialog'
 
 export type DialogBoxKind = 'alert' | 'confirm' | 'prompt'
 
@@ -8,6 +9,8 @@ export interface DialogBoxOptions {
   title?: string
   /** The message below the heading: text, or a render function for richer content. */
   content?: string | (() => VNodeChild)
+  /** Set to `none` to let `content` span the panel. The title and input keep their insets. */
+  bodyPadding?: DialogBodyPadding
   /**
    * What the question is about. `danger` paints the confirm button red and
    * moves the first focus to "cancel"; the other tones only add an icon.

@@ -48,6 +48,46 @@ async function checkLayout(page, label) {
   assert.deepEqual(issues, [], label)
 }
 
+async function checkDialogPadding(page, scene) {
+  const insets = await page.locator('.dou-dialog__panel').evaluate((panel) => {
+    const rect = (selector) => panel.querySelector(selector).getBoundingClientRect()
+    const body = rect('.dou-dialog__body')
+    const content = rect(
+      panel.classList.contains('dou-dialog-box')
+        ? '.dou-dialog-box__content'
+        : '.dou-dialog__body > div',
+    )
+    const title = rect('[role="heading"]')
+    const field = panel.querySelector('.dou-dialog-box__field')?.getBoundingClientRect()
+    return {
+      left: content.left - body.left,
+      right: body.right - content.right,
+      top: content.top - title.bottom,
+      bottom: body.bottom - (field ?? content).bottom,
+      footer: getComputedStyle(panel.querySelector('footer')).padding,
+      field: field && [
+        field.left - title.left,
+        field.top - content.bottom,
+        body.right - field.right,
+      ],
+    }
+  })
+  const flush = scene.includes('flush')
+  const box = !scene.startsWith('dialog')
+  assert.deepEqual(
+    insets,
+    {
+      left: flush ? 0 : box ? 52 : 20, // 20px padding + 20px icon + 12px gap
+      right: flush ? 0 : 20,
+      top: flush ? 0 : box ? 4 : 8,
+      bottom: flush && !scene.startsWith('prompt') ? 0 : 20,
+      footer: '12px 20px',
+      field: scene.startsWith('prompt') ? [0, 16, 20] : undefined,
+    },
+    scene,
+  )
+}
+
 let browser
 try {
   await server.listen()
@@ -118,8 +158,13 @@ try {
     'confirm',
     'prompt',
     'dialog',
+    'alert&flush',
+    'confirm&flush',
+    'prompt&flush',
+    'dialog&flush',
     'drawer',
     'dialog&long',
+    'dialog&long&flush',
     'drawer&long',
   ]) {
     await page.setViewportSize({ width: 360, height: scene.includes('long') ? 240 : 640 })
@@ -127,6 +172,7 @@ try {
     const title = page.getByRole('heading')
     await title.waitFor()
     await checkLayout(page, scene)
+    if (!scene.startsWith('drawer')) await checkDialogPadding(page, scene)
     await page.setViewportSize({ width: 390, height: 640 })
     await checkLayout(page, `${scene} 390px`)
     await page.setViewportSize({ width: 360, height: 240 })

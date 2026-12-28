@@ -11,6 +11,7 @@ import { useTeleport } from '../../utils/teleport'
 defineOptions({ name: 'DouDialog', inheritAttrs: false })
 
 const props = withDefaults(defineProps<DialogProps>(), {
+  bodyPadding: 'default',
   centered: false,
   closable: true,
   closeOnMask: true,
@@ -138,7 +139,11 @@ defineExpose<DialogExpose>({ close })
           aria-modal="true"
           tabindex="-1"
           :aria-labelledby="hasTitle ? `${id}-title` : undefined"
-          :class="[ns.e('panel'), ns.is('draggable', canDrag)]"
+          :class="[
+            ns.e('panel'),
+            ns.is('draggable', canDrag),
+            bodyPadding === 'none' && ns.m('body-padding-none'),
+          ]"
           :style="panelStyle"
           v-bind="{ ...scopeAttrs(), ...$attrs }"
         >

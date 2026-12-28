@@ -125,6 +125,19 @@
     padding-top: 8px;
   }
 
+  .dou-dialog--body-padding-none {
+    /* Keep edge-to-edge content inside the rounded panel without adding a scroll container. */
+    overflow: clip;
+
+    & > .dou-dialog__body {
+      padding: 0;
+
+      & > :focus-visible {
+        outline-offset: -2px;
+      }
+    }
+  }
+
   /* the fullscreen toggle sits just before the close button */
   .dou-dialog__fullscreen {
     margin-right: 0;

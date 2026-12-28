@@ -20,6 +20,44 @@ const button = (name: 'confirm' | 'cancel') => last<HTMLButtonElement>(`.dou-dia
 const flush = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('dialog', () => {
+  it.each(['alert', 'confirm', 'prompt'] as const)(
+    '%s pads only the surrounding controls',
+    async (kind) => {
+      const handle = dialog[kind]({
+        title: '图片预览',
+        content: () => h('img', { alt: '远山' }),
+        tone: 'primary',
+        bodyPadding: 'none',
+      })
+      await settle()
+      const box = panel()!
+      expect(box.classList.contains('dou-dialog--body-padding-none')).toBe(true)
+      expect(box.querySelector('.dou-dialog-box__main.is-flush')).not.toBeNull()
+      expect(document.getElementById(box.getAttribute('aria-labelledby')!)?.textContent).toBe(
+        '图片预览',
+      )
+      expect(
+        document.getElementById(box.getAttribute('aria-describedby')!)?.querySelector('img')?.alt,
+      ).toBe('远山')
+      handle.close()
+
+      const text = dialog[kind]('正文', { bodyPadding: 'none' })
+      await settle()
+      expect(panel()!.querySelector('.is-flush .dou-dialog-box__content')?.textContent).toBe('正文')
+      text.close()
+    },
+  )
+
+  it('keeps the original layout when there is no content to expand', async () => {
+    const answer = dialog.prompt({ title: '重命名', bodyPadding: 'none' })
+    await settle()
+    expect(panel()!.classList.contains('dou-dialog--body-padding-none')).toBe(false)
+    expect(panel()!.querySelector('.is-flush')).toBeNull()
+    expect(document.activeElement).toBe(panel()!.querySelector('input'))
+    answer.close()
+    expect(await answer).toBeNull()
+  })
+
   it('confirm resolves true on OK and labels an alertdialog', async () => {
     const answer = dialog.confirm({ title: '删除项目？', content: '此操作无法撤销。' })
     await settle()
@@ -151,8 +189,9 @@ describe('dialog', () => {
     )
       .use(DouUI, { locale: en })
       .mount(host)
-    void api.confirm('Sure?')
+    void api.confirm('Sure?', { bodyPadding: 'none' })
     await settle()
+    expect(panel()!.querySelector('.is-flush .dou-dialog-box__content')?.textContent).toBe('Sure?')
     expect(button('confirm')?.textContent).toContain('OK')
     expect(button('cancel')?.textContent).toContain('Cancel')
   })

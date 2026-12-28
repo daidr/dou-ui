@@ -87,10 +87,15 @@ const viewport = computed(
   () => viewportSize.value || (typeof props.height === 'number' ? props.height : 0),
 )
 
-const range = computed(() => {
+const range = computed<{ from: number; to: number }>((previous) => {
   const count = props.items.length
   if (!count) return { from: 0, to: 0 }
   const { find, total } = offsets.value
+  // Keep observing every mounted row while the slots are empty. Any one
+  // of them may be the only row to regain content and trigger a resize.
+  if (!total && previous && previous.to > previous.from && previous.from < count) {
+    return { from: previous.from, to: Math.min(count, previous.to) }
+  }
   const first = total ? find(scrollTop.value) : 0
   const last = total ? find(scrollTop.value + Math.max(viewport.value, 1) - 1) : 0
   return {
@@ -142,7 +147,7 @@ function onScroll(event: Event) {
       anchor.start + anchor.origin < top &&
       !measuredSizes.isMeasuredOnPage(anchor.key)
     ) {
-      remember(el, top, top, previous.index)
+      remember(el, top, top, { index: previous.index, reason: 'estimate' })
     }
   }
   emit('scroll', event)
@@ -175,6 +180,7 @@ interface ScrollAnchor {
   top: number
   origin: number
   padding: number
+  pagination: boolean
 }
 let anchor: ScrollAnchor | undefined
 
@@ -193,10 +199,15 @@ function itemPadding(el: HTMLElement) {
   return row ? Number.parseFloat(getComputedStyle(row).paddingTop) || 0 : 0
 }
 
-function remember(el: HTMLElement, top = logicalTopOf(el), target = top, heldIndex?: number) {
+function remember(
+  el: HTMLElement,
+  top = logicalTopOf(el),
+  target = top,
+  hold?: { index: number; reason: 'estimate' | 'pagination' },
+) {
   if (!measured.value || !offsets.value.total) return (anchor = undefined)
   const origin = itemOrigin(el)
-  const index = heldIndex ?? offsets.value.find(target - origin)
+  const index = hold?.index ?? offsets.value.find(target - origin)
   const start = offsets.value.start(index)
   anchor = {
     key: keyOf(props.items[index]!, index),
@@ -204,19 +215,25 @@ function remember(el: HTMLElement, top = logicalTopOf(el), target = top, heldInd
     top,
     origin,
     padding: itemPadding(el),
+    pagination: hold?.reason === 'pagination',
     start,
     offset: start - target,
   }
 }
 
-function restoreTarget(el: HTMLElement, top: number, target: number, heldIndex?: number) {
+function restoreTarget(el: HTMLElement, top: number, target: number, paginationIndex?: number) {
   touch.shiftScroll(el, target - top)
   const actual = logicalTopOf(el)
   scrollTop.value = actual
   // Keep fractions skipped by shiftScroll or rounded by the browser, but
   // don't carry a clamped scroll target past the end of the list.
-  if (Math.abs(actual - target) < 1) remember(el, actual, target, heldIndex)
-  else remember(el, actual)
+  if (Math.abs(actual - target) >= 1) return remember(el, actual)
+  remember(
+    el,
+    actual,
+    target,
+    paginationIndex === undefined ? undefined : { index: paginationIndex, reason: 'pagination' },
+  )
 }
 
 function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
@@ -232,11 +249,14 @@ function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof create
   const origin = itemOrigin(el)
   const marginOnly = anchor && anchor.origin !== origin && anchor.padding === itemPadding(el)
   const previousOrigin = !anchor || marginOnly ? origin : anchor.origin
+  // The tail of a prepended row can occupy the top gap. Keep the original
+  // message through delayed resizes while it still sits in the current gap.
+  const inTopGap = anchor?.pagination && anchor.offset <= 0 && anchor.offset + origin > 0
   // Validate against the old layout, including the old margin when a gap
   // changes. A changed estimate can move a row without changing its key.
   const held =
     anchor?.top === top &&
-    !marginOnly &&
+    (!marginOnly || inTopGap) &&
     anchor.index < props.items.length &&
     anchor.start === previous.start(anchor.index) &&
     keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
@@ -244,11 +264,7 @@ function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof create
       : undefined
   const index = held?.index ?? previous.find(top - previousOrigin)
   const offset = held?.offset ?? previous.start(index) - top
-  // A message held at the top through a prepend can have a small positive
-  // gap before it. Keep it through delayed resizes, not just the first one.
-  // Otherwise reselect after a collapse or an initial estimate correction.
-  const inTopGap = held && offset <= 0 && offset + held.origin > 0
-  restoreTarget(el, top, offsets.value.start(index) - offset, inTopGap ? index : undefined)
+  restoreTarget(el, top, offsets.value.start(index) - offset, held && inTopGap ? index : undefined)
 }
 
 function syncScroll(el: HTMLElement) {

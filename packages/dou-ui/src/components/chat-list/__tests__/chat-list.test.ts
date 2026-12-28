@@ -631,6 +631,21 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
+  it('keeps the pagination anchor in the top gap after a separate padding change', async () => {
+    const { wrapper, el, items, ro, spacer } = measuredChat(24)
+    await wrapper.setProps({ items: [...makeVirtualMsgs(-1, 1), ...items] })
+    const history = wrapper.get('[data-index="0"]').element
+    const resize = (height: number) =>
+      ro.fire(new Map([[history, height]]), (target) => target === history)
+    resize(100)
+    expect(el.scrollTop).toBe(100)
+    spacer.style.marginTop = '4px'
+    await nextTick()
+    resize(400)
+    expect(el.scrollTop).toBe(400)
+    wrapper.unmount()
+  })
+
   it('keeps the pagination anchor through iOS scrollend and delayed image growth', async () => {
     mockIOSScrollEnd()
     const { wrapper, el, items, ro, scroll, spacer } = measuredChat(4)

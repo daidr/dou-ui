@@ -54,13 +54,14 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   const startOf = (index: number) => options.start?.(index) ?? offsets.value.start(index)
 
   // An item can span several elements, e.g. a table row and its detail row.
-  const tracked = new Map<Element, { key: K; index: number }>()
+  // A fallback DOM measurement also counts for this mount, even without
+  // a border-box size to cache. Neither field survives a key change.
+  const tracked = new Map<Element, { key: K; index: number; measured: boolean; block?: number }>()
   const byKey = new Map<K, Set<Element>>()
   // Exact border-box heights from ResizeObserver keep virtual pads aligned
   // with rendered items down to sub-pixel layout units.
-  const elementHeights = new WeakMap<Element, number>()
   const elementHeightOf = (element: Element) => {
-    const observed = elementHeights.get(element)
+    const observed = tracked.get(element)?.block
     if (observed !== undefined) return observed
     const rect = element.getBoundingClientRect().height
     return rect > 0 ? rect : (element as HTMLElement).offsetHeight
@@ -116,15 +117,16 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
           for (const entry of entries) {
             const item = tracked.get(entry.target)
             if (!item) continue
-            if (container && !elementHeights.has(entry.target)) firstObservation = true
+            if (container && !item.measured) firstObservation = true
+            item.measured = true
             const block = entry.borderBoxSize?.[0]?.blockSize
             if (
               typeof block === 'number' &&
               (block > 0 || entry.target.getBoundingClientRect().height === 0)
             ) {
-              elementHeights.set(entry.target, block)
+              item.block = block
             } else {
-              elementHeights.delete(entry.target)
+              item.block = undefined
             }
             items.push(item)
           }
@@ -138,14 +140,15 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     if (item) {
       if (item.key !== key) {
         byKey.get(item.key)?.delete(element)
-        elementHeights.delete(element)
+        item.measured = false
+        item.block = undefined
         item.key = key
         add(element, key)
       }
       item.index = index
       return
     }
-    tracked.set(element, { key, index })
+    tracked.set(element, { key, index, measured: false })
     add(element, key)
     observer?.observe(element, { box: options.observeBox })
   }
@@ -161,7 +164,6 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       if (element.isConnected) continue
       observer?.unobserve(element)
       tracked.delete(element)
-      elementHeights.delete(element)
       const set = byKey.get(item.key)
       set?.delete(element)
       // Only re-measure an item still on the page, e.g. a row whose detail closed.
@@ -176,7 +178,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   function isMeasuredOnPage(key: K) {
     const elements = byKey.get(key)
     if (!elements?.size) return false
-    for (const element of elements) if (!elementHeights.has(element)) return false
+    for (const element of elements) if (!tracked.get(element)?.measured) return false
     return true
   }
 

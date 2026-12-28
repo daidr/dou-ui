@@ -43,7 +43,7 @@ function measuredList(count = 40, overscan = 0) {
     const sizes = new Map(rows.map((row) => [row.element, height]))
     ro.fire(sizes, (target) => sizes.has(target))
   }
-  return { wrapper, el, scroll, resize }
+  return { wrapper, el, scroll, resize, ro }
 }
 
 describe('createOffsets', () => {
@@ -78,6 +78,35 @@ describe('DouVirtualList', () => {
     expect(el.clientHeight).toBe(200)
     resize(100)
     expect(el.scrollTop).toBe(0)
+  })
+
+  it('keeps observing the full mounted window when only the last row recovers', async () => {
+    const { wrapper, el, resize } = measuredList(6, 4)
+    resize(100)
+    resize(0)
+    await nextTick()
+    expect(wrapper.findAll('[data-index]')).toHaveLength(6)
+    resize(100, 5)
+    await nextTick()
+    expect(wrapper.get('[data-index="5"]').text()).toBe('第 5 项')
+    expect(wrapper.find('[data-index="0"]').exists()).toBe(false)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('counts fallback measurements without borderBoxSize on the current mount', async () => {
+    const { wrapper, el, scroll, ro } = measuredList(6, 4)
+    let height = 100
+    for (const row of wrapper.findAll('[data-index]')) {
+      Object.defineProperty(row.element, 'offsetHeight', {
+        get: () => (row.attributes('data-index') === '1' ? height : 100),
+      })
+    }
+    ro.fire(undefined, (target) => target.hasAttribute('data-index'))
+    await scroll(200)
+    await scroll(190)
+    height = 160
+    ro.fire(undefined, (target) => target.getAttribute('data-index') === '1')
+    expect(el.scrollTop).toBe(190)
   })
 
   it.each([20, 100])(

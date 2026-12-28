@@ -32,6 +32,11 @@ try {
     await map.getByRole('button', { name: '搜索主题' }).click()
     const input = map.getByRole('textbox')
     await input.fill('项目')
+    const [queryFont, hintFont] = await input.evaluate((el) => [
+      getComputedStyle(el).fontFamily,
+      getComputedStyle(el, '::placeholder').fontFamily,
+    ])
+    assert.equal(queryFont, hintFont, 'topic searches use the same font as the placeholder')
     const result = map.locator('.is-current')
     await result.waitFor()
     if (id === 'short') {

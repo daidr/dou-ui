@@ -50,6 +50,10 @@
     justify-content: flex-end;
     container-type: inline-size;
   }
+  /* Search topic titles in the panel's text font, not the editor's code font. */
+  .dou-mind-map__find input {
+    font-family: inherit;
+  }
   .dou-mind-map__divider {
     width: 1px;
     height: 16px;

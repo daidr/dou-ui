@@ -16,7 +16,7 @@ function center(box: Box) {
 
 export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const tools = ref<HTMLElement>()
-  const zoomTools = ref<HTMLElement>()
+  const controls = ref<HTMLElement>()
   const viewport = ref<HTMLElement>()
   const scene = ref<HTMLElement>()
   const drawing = shallowRef<ReturnType<typeof arrange>>()
@@ -126,7 +126,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
     const nextInset = tools.value?.offsetHeight ?? 0
-    const nextBottom = clientHeight - (zoomTools.value?.offsetHeight ?? 0)
+    const nextBottom = clientHeight - (controls.value?.offsetHeight ?? 0)
     if (width !== clientWidth || bottom !== nextBottom || !tools.value) shrink = undefined
     const resized = width !== clientWidth || bottom !== nextBottom || inset !== nextInset
     inset = nextInset
@@ -167,7 +167,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     observer?.disconnect()
     observer?.observe(viewport.value)
     if (tools.value) observer?.observe(tools.value)
-    if (zoomTools.value) observer?.observe(zoomTools.value)
+    if (controls.value) observer?.observe(controls.value)
     for (const el of scene.value.querySelectorAll('[role="treeitem"]')) observer?.observe(el)
     measure()
   }
@@ -175,7 +175,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (typeof ResizeObserver !== 'undefined') observer = new ResizeObserver(measure)
     refresh()
   })
-  watch([visible, tools, zoomTools], refresh, { flush: 'post' })
+  watch([visible, tools, controls], refresh, { flush: 'post' })
   onBeforeUnmount(() => observer?.disconnect())
 
   function reveal(id: string, readable: boolean) {
@@ -247,7 +247,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   }
   return {
     tools,
-    zoomTools,
+    controls,
     viewport,
     scene,
     drawing,

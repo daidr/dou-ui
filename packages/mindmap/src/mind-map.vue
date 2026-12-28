@@ -1,16 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { DouButton, DouInput, DouTooltip, useLocale } from 'dou-ui'
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  FocusIcon,
-  MinusIcon,
-  PlusIcon,
-  SearchIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from '@dou-ui/icons'
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { DouButton, DouConfigProvider, DouFindReplace, DouTooltip, useLocale } from 'dou-ui'
+import { FocusIcon, MinusIcon, PlusIcon, SearchIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
 import { useViewport } from './viewport'
 import type { MindMapProps, MindMapEmits, MindMapExpose, MindMapSlots } from './types'
@@ -78,7 +69,7 @@ const focusRing = ref<string>()
 const pendingSearch = ref<string>()
 const {
   tools,
-  zoomTools,
+  controls,
   viewport,
   scene,
   drawing,
@@ -226,11 +217,30 @@ const cursor = ref(0)
 const resultCount = computed(() => matches.value.length)
 const currentResult = computed(() => (resultCount.value ? cursor.value + 1 : 0))
 let resultId: string | undefined
-function onEnter(event: KeyboardEvent) {
-  if (event.isComposing) return
-  event.preventDefault()
-  step(event.shiftKey ? -1 : 1)
+const searchOpen = ref(false)
+const panel = ref<InstanceType<typeof DouFindReplace>>()
+const panelId = useId()
+const panelLocale = computed(() => ({
+  ...locale.value,
+  findReplace: {
+    ...locale.value.findReplace,
+    label: messages.value.search,
+    find: messages.value.search,
+    previous: messages.value.previous,
+    next: messages.value.next,
+  },
+}))
+function toggleSearch() {
+  searchOpen.value = !searchOpen.value
+  nextTick(() => {
+    if (searchOpen.value) panel.value?.focus()
+    else
+      controls.value
+        ?.querySelector<HTMLButtonElement>('[aria-expanded]')
+        ?.focus({ preventScroll: true })
+  })
 }
+
 function step(delta: number) {
   const n = matches.value.length
   if (!n) return
@@ -308,69 +318,75 @@ defineExpose<MindMapExpose>(api)
 
 <template>
   <div class="dou-mind-map">
-    <div v-if="toolbar && (slots.toolbar || showSearch)" ref="tools" class="dou-mind-map__tools">
-      <slot v-if="slots.toolbar" name="toolbar" v-bind="api" />
-      <DouInput
-        v-else
-        v-model="query"
-        class="dou-mind-map__search"
-        type="search"
-        clearable
-        size="sm"
-        :aria-label="messages.search"
-        :placeholder="messages.search"
-        @keydown.enter="onEnter"
+    <div v-if="toolbar && slots.toolbar" ref="tools" class="dou-mind-map__tools">
+      <slot name="toolbar" v-bind="api" />
+    </div>
+    <template v-else-if="showSearch || showZoom">
+      <div
+        v-if="showSearch && searchOpen"
+        ref="tools"
+        class="dou-mind-map__tools dou-mind-map__find"
       >
-        <template #prefix><SearchIcon /></template>
-        <template v-if="term" #suffix>
-          <span class="dou-mind-map__count" aria-live="polite">{{
-            `${api.currentResult}/${api.resultCount}`
-          }}</span>
-          <DouTooltip :content="messages.previous" shortcut="shift+enter" placement="bottom">
-            <DouButton
-              variant="ghost"
-              size="sm"
-              :disabled="!matches.length"
-              :aria-label="messages.previous"
-              @click="api.previousResult"
-            >
-              <ChevronUpIcon />
-            </DouButton>
-          </DouTooltip>
-          <DouTooltip :content="messages.next" shortcut="enter" placement="bottom">
-            <DouButton
-              variant="ghost"
-              size="sm"
-              :disabled="!matches.length"
-              :aria-label="messages.next"
-              @click="api.nextResult"
-            >
-              <ChevronDownIcon />
-            </DouButton>
-          </DouTooltip>
-        </template>
-      </DouInput>
-    </div>
-    <div v-if="!slots.toolbar && showZoom" ref="zoomTools" class="dou-mind-map__footer">
-      <div class="dou-mind-map__zoom">
-        <DouTooltip :content="messages.zoomOut">
-          <DouButton variant="ghost" size="sm" :aria-label="messages.zoomOut" @click="api.zoomOut">
-            <ZoomOutIcon />
-          </DouButton>
-        </DouTooltip>
-        <span>{{ Math.round(scale * 100) }}%</span>
-        <DouTooltip :content="messages.zoomIn">
-          <DouButton variant="ghost" size="sm" :aria-label="messages.zoomIn" @click="api.zoomIn">
-            <ZoomInIcon />
-          </DouButton>
-        </DouTooltip>
-        <DouTooltip :content="messages.fit">
-          <DouButton variant="ghost" size="sm" :aria-label="messages.fit" @click="fitView">
-            <FocusIcon />
-          </DouButton>
-        </DouTooltip>
+        <DouConfigProvider :locale="panelLocale">
+          <DouFindReplace
+            :id="panelId"
+            ref="panel"
+            v-model:search="query"
+            :count="resultCount"
+            :current="currentResult - 1"
+            readonly
+            @previous="api.previousResult"
+            @next="api.nextResult"
+            @close="toggleSearch"
+          />
+        </DouConfigProvider>
       </div>
-    </div>
+      <div ref="controls" class="dou-mind-map__footer">
+        <div class="dou-mind-map__controls">
+          <template v-if="showZoom">
+            <DouTooltip :content="messages.zoomOut">
+              <DouButton
+                variant="ghost"
+                size="sm"
+                :aria-label="messages.zoomOut"
+                @click="api.zoomOut"
+              >
+                <ZoomOutIcon />
+              </DouButton>
+            </DouTooltip>
+            <span class="dou-mind-map__percent">{{ Math.round(scale * 100) }}%</span>
+            <DouTooltip :content="messages.zoomIn">
+              <DouButton
+                variant="ghost"
+                size="sm"
+                :aria-label="messages.zoomIn"
+                @click="api.zoomIn"
+              >
+                <ZoomInIcon />
+              </DouButton>
+            </DouTooltip>
+            <DouTooltip :content="messages.fit">
+              <DouButton variant="ghost" size="sm" :aria-label="messages.fit" @click="fitView">
+                <FocusIcon />
+              </DouButton>
+            </DouTooltip>
+          </template>
+          <span v-if="showZoom && showSearch" class="dou-mind-map__divider" />
+          <DouTooltip v-if="showSearch" :content="messages.search">
+            <DouButton
+              variant="ghost"
+              size="sm"
+              :aria-label="messages.search"
+              :aria-expanded="searchOpen"
+              :aria-controls="searchOpen ? panelId : undefined"
+              @click="toggleSearch"
+            >
+              <SearchIcon />
+            </DouButton>
+          </DouTooltip>
+        </div>
+      </div>
+    </template>
     <div
       ref="viewport"
       class="dou-mind-map__viewport"

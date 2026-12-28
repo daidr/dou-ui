@@ -1,4 +1,4 @@
-import { mount, enableAutoUnmount } from '@vue/test-utils'
+import { mount, enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, h, shallowRef, createCommentVNode } from 'vue'
 import { DouConfigProvider, en, zhCN, zhTW } from 'dou-ui'
 import { renderToString } from 'vue/server-renderer'
@@ -28,6 +28,13 @@ const data = {
 }
 function setup(props: Partial<MindMapProps> = {}) {
   return mount(DouMindMap, { props: { data, ...props }, attachTo: document.body })
+}
+
+async function openSearch(wrapper: VueWrapper) {
+  await wrapper.get('.dou-mind-map__controls [aria-expanded]').trigger('click')
+  await nextTick()
+  await nextTick()
+  return wrapper.get('input')
 }
 
 function sizedViewport(width = 375, height = 400) {
@@ -249,7 +256,7 @@ describe('DouMindMap', () => {
     expect(document.activeElement).toBe(last)
     expect(last.tabIndex).toBe(0)
     expectVisible(last)
-    const input = wrapper.get('input').element
+    const input = (await openSearch(wrapper)).element
     input.focus()
     api.nextResult()
     await nextTick()
@@ -287,7 +294,7 @@ describe('DouMindMap', () => {
   it('switches built-in groups independently without resetting a search', async () => {
     const wrapper = setup({ toolbar: { zoom: false } })
     expect(wrapper.find('[aria-label="放大"]').exists()).toBe(false)
-    await wrapper.get('input').setValue('笔记')
+    await (await openSearch(wrapper)).setValue('笔记')
     await wrapper.setProps({ toolbar: { search: false } })
     expect(wrapper.find('input').exists()).toBe(false)
     expect(wrapper.find('[aria-label="放大"]').exists()).toBe(true)
@@ -341,18 +348,38 @@ describe('DouMindMap', () => {
     await nextTick()
     expect([api.query, api.currentResult, api.resultCount]).toEqual(['', 0, 0])
   })
-  it('uses DouInput actions for navigating and clearing a search', async () => {
+  it('opens the find panel from the controls and restores focus and position on Escape', async () => {
+    sizedViewport(320, 340)
     const wrapper = setup()
-    const input = wrapper.get('input[type=search]')
+    const trigger = wrapper.get<HTMLButtonElement>('.dou-mind-map__controls [aria-expanded]')
+    expect(trigger.attributes('aria-label')).toBe('搜索主题')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('input').exists()).toBe(false)
+    const input = await openSearch(wrapper)
+    expect(document.activeElement).toBe(input.element)
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(trigger.attributes('aria-controls')).toBe(wrapper.get('[role=search]').attributes('id'))
     await input.setValue('笔记')
     await wrapper.get('[aria-label="下一个结果"]').trigger('click')
-    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ba')
+    const target = wrapper.get<HTMLElement>('.is-current').element
+    expect(target.dataset.id).toBe('ba')
+    const before = bounds(target)
+    await input.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(bounds(target)).toEqual(before)
+    const reopened = await openSearch(wrapper)
+    expect(reopened.element.value).toBe('笔记')
+    expect(wrapper.text()).toContain('2/2')
     await wrapper.get('[aria-label="上一个结果"]').trigger('click')
     expect(wrapper.get('.is-current').attributes('data-id')).toBe('aa')
-    await wrapper.get('.dou-input__clear').trigger('click')
-    await nextTick()
+    await reopened.setValue('')
     expect(wrapper.find('.is-match').exists()).toBe(false)
-    expect(document.activeElement).toBe(input.element)
+    await wrapper.get('[aria-label="关闭"]').trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
   })
   it('keeps fitted and located topics clear of floating controls as their height changes', async () => {
     const resize = sizedViewport(750, 340)
@@ -363,6 +390,7 @@ describe('DouMindMap', () => {
     }
     const wrapper = setup({ data: tree, layout: 'right' })
     const first = wrapper.get<HTMLElement>('[data-id="0"]').element
+    await openSearch(wrapper)
     const tools = wrapper.get<HTMLElement>('.dou-mind-map__tools').element
     await wrapper.get('[aria-label="适应窗口"]').trigger('click')
     const before = bounds(first)
@@ -423,7 +451,7 @@ describe('DouMindMap', () => {
         .filter((path) => path.attributes('d')?.includes('h'))
     await nextTick()
     expect(lines()).toHaveLength(3)
-    await wrapper.get('input').setValue('笔记')
+    await (await openSearch(wrapper)).setValue('笔记')
     expect(lines()).toHaveLength(1)
     const topic = wrapper.get<HTMLElement>('[data-id=ab]').element
     const matches = topic.matches.bind(topic)
@@ -547,7 +575,7 @@ describe('DouMindMap', () => {
         const start = left + toggle.offsetLeft * scale
         return side === 'left' ? start : 375 - start - toggle.offsetWidth * scale
       }
-      const input = wrapper.get('input')
+      const input = await openSearch(wrapper)
       await input.setValue('中间层')
       await input.trigger('keydown', { key: 'Enter', shiftKey: true })
       expect(wrapper.get('.is-current').element).toBe(item)
@@ -571,7 +599,7 @@ describe('DouMindMap', () => {
     const tree = chain()
     tree.children.unshift({ id: 'first', label: '首项' })
     const wrapper = setup({ data: tree, collapsedKeys: ['4'] })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     await input.setValue('中间层')
     await input.trigger('keydown', { key: 'Enter', shiftKey: true })
     const item = wrapper.get<HTMLElement>('[data-id="4"]').element
@@ -609,7 +637,7 @@ describe('DouMindMap', () => {
       data: { ...tree, children: [{ id: 'first', label: '首项' }, ...tree.children] },
       collapsedKeys: [],
     })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     input.element.focus()
     await input.setValue('末端')
     const end = wrapper.get<HTMLElement>('[data-id=end]').element
@@ -638,7 +666,7 @@ describe('DouMindMap', () => {
   it('cancels delayed search navigation on Tab entry into the tree', async () => {
     sizedViewport()
     const wrapper = setup({ data: chain(), collapsedKeys: ['root'] })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     input.element.focus()
     await input.setValue('末端')
     expect(wrapper.emitted('update:collapsedKeys')).toEqual([[[]]])
@@ -655,7 +683,7 @@ describe('DouMindMap', () => {
     sizedViewport()
     const tree = chain()
     const wrapper = setup({ data: tree, collapsedKeys: ['root'] })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     input.element.focus()
     await wrapper.get('[aria-label="放大"]').trigger('click')
     await input.setValue('末端')
@@ -678,7 +706,7 @@ describe('DouMindMap', () => {
   it('cancels delayed location when the search changes', async () => {
     sizedViewport()
     const wrapper = setup({ data: chain(), collapsedKeys: ['root'] })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     await input.setValue('末端')
     await input.setValue('根主题')
     await wrapper.setProps({ collapsedKeys: [] })
@@ -688,7 +716,7 @@ describe('DouMindMap', () => {
   })
   it('preserves the current ID across a refresh and never reopens a collapsed match', async () => {
     const wrapper = setup({ collapsedKeys: [] })
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     await input.setValue('笔记')
     await input.trigger('keydown', { key: 'Enter' })
     const tree = { ...data, children: [{ id: 'more', label: '补充笔记' }, ...data.children] }
@@ -708,6 +736,7 @@ describe('DouMindMap', () => {
           h(DouMindMap, { data, messages: { zoomIn: '+' } }),
         ),
     })
+    await openSearch(wrapper)
     for (const [lang, search, collapse, fit] of [
       [zhCN, '搜索主题', '折叠', '适应窗口'],
       [zhTW, '搜尋主題', '摺疊', '適應視窗'],
@@ -725,7 +754,7 @@ describe('DouMindMap', () => {
     const wrapper = setup()
     await wrapper.get('[data-id=a]').trigger('click')
     await wrapper.get('[data-id=b]').trigger('click')
-    const input = wrapper.get('input')
+    const input = await openSearch(wrapper)
     ;(input.element as HTMLInputElement).focus()
     await input.setValue('REVIEW')
     await nextTick()
@@ -739,7 +768,7 @@ describe('DouMindMap', () => {
     }
     expect(document.activeElement).toBe(input.element)
     await input.setValue('不存在')
-    expect(wrapper.text()).toContain('0/0')
+    expect(wrapper.text()).toContain('无结果')
     expect(wrapper.find('.is-current').exists()).toBe(false)
   })
   it('respects controlled keys and focuses a previously hidden topic', async () => {

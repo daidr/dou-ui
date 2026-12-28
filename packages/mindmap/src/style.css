@@ -45,27 +45,27 @@
     pointer-events: auto;
     max-width: 100%;
   }
-  .dou-mind-map__tools:has(> .dou-mind-map__search) {
+  .dou-mind-map__find {
     padding: 12px 12px 0;
+    justify-content: flex-end;
+    container-type: inline-size;
   }
-  .dou-mind-map__tools .dou-mind-map__search {
-    width: 240px;
-    min-width: 0;
+  .dou-mind-map__divider {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background-color: var(--dou-color-border);
   }
-  /* DouInput supplies the clear button; keep the native search keyboard. */
-  .dou-mind-map__search input::-webkit-search-cancel-button {
-    appearance: none;
-  }
-  .dou-mind-map__count {
-    margin-inline-end: 4px;
-    color: var(--dou-color-text-secondary);
+  .dou-mind-map__controls button[aria-expanded='true'] {
+    color: var(--dou-color-text);
+    background-color: var(--dou-color-bg-muted);
   }
   /* Match the flow editor's bottom-left controls without requiring a flow editor. */
   .dou-mind-map__footer {
     inset: auto 0 0;
     padding: 0 12px 12px;
   }
-  .dou-mind-map__zoom {
+  .dou-mind-map__controls {
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -77,19 +77,19 @@
     background-color: var(--dou-color-bg-surface);
     box-shadow: var(--dou-shadow-sm);
   }
-  .dou-mind-map__zoom > span {
+  .dou-mind-map__percent {
     min-width: 48px;
     text-align: center;
   }
-  .dou-mind-map__zoom button {
+  .dou-mind-map__controls button {
     --dou-button-height: 28px;
     --dou-button-fg: var(--dou-color-text-secondary);
     --dou-button-bg-hover: var(--dou-color-bg-muted);
   }
-  .dou-mind-map__zoom button:hover {
+  .dou-mind-map__controls button:hover {
     color: var(--dou-color-text);
   }
-  .dou-mind-map__zoom svg {
+  .dou-mind-map__controls svg {
     width: 16px;
     height: 16px;
   }

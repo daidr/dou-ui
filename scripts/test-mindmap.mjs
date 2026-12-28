@@ -103,6 +103,26 @@ async function checkPanels(page) {
   assert.equal((await panel.boundingBox()).y, start.y)
 }
 
+async function checkPanelOrder(page) {
+  const editor = page.locator('#ordered')
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  const find = editor.getByRole('search')
+  await find.waitFor()
+  await settle(page)
+  const initial = await find.boundingBox()
+  const bar = await editor.locator('#panel-B').elementHandle()
+  assert.ok(initial.y + initial.height <= (await bar.boundingBox()).y)
+  await page.evaluate(() => window.swapPanels())
+  await settle(page)
+  assert.ok(await bar.evaluate((el) => el === document.getElementById('panel-B')))
+  const moved = await bar.boundingBox()
+  assert.ok((await find.boundingBox()).y >= moved.y + moved.height, 'find follows reordered panels')
+  await page.evaluate(() => window.swapPanels())
+  await settle(page)
+  assert.equal((await find.boundingBox()).y, initial.y)
+}
+
 async function checkPan(page) {
   const editor = page.locator('#flow')
   await editor.evaluate((el) => {
@@ -486,8 +506,29 @@ try {
     assert.ok(edge.x >= side.x && edge.x + edge.width <= side.x + side.width)
     assert.ok(await leaf.evaluate((el) => el === document.activeElement))
   }
+  await sidebar.evaluate((el) => {
+    el.style.width = '800px'
+    el.style.setProperty('--sidebar-height', '140px')
+  })
+  await settle(page)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await page.keyboard.press('ControlOrMeta+0')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ControlOrMeta+=')
+  await sidebar.evaluate((el) => (el.style.width = '440px'))
+  await settle(page)
+  const resized = await sidebar.boundingBox()
+  assert.equal(resized.height, 140)
+  const focused = await leaf.boundingBox()
+  assert.equal(await page.evaluate(() => window.sidebarMap.scale), 3)
+  assert.ok(await leaf.evaluate((el) => el === document.activeElement))
+  assert.ok(
+    focused.x >= resized.x && focused.x + focused.width <= resized.x + resized.width,
+    'keyboard zoom keeps the oversized leaf in view after narrowing',
+  )
   await checkGroup(page)
   await checkPanels(page)
+  await checkPanelOrder(page)
   await checkPan(page)
   await checkNarrowZoom(page)
   await checkDrag(page)

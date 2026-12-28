@@ -4093,13 +4093,15 @@ watch(
     if (!open || !layer) return
     const resize =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(repositionFind) : undefined
-    let observed: Set<Element> | undefined
+    let observed: Element[] | undefined
     const observePanels = () => {
       // The selection toolbar unmounts during a drag. Its return should
       // neither restart resize observation nor undo the user's pan.
       const panels = fixedPanels()
-      if (observed?.size === panels.length && panels.every((panel) => observed?.has(panel))) return
-      observed = new Set(panels)
+      // Reordering keyed panels can move them without changing their sizes.
+      if (observed?.length === panels.length && observed.every((panel, i) => panel === panels[i]))
+        return
+      observed = panels
       resize?.disconnect()
       resize?.observe(layer)
       for (const panel of panels) resize?.observe(panel, { box: 'border-box' })

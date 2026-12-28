@@ -170,6 +170,30 @@ describe('DouMindMap', () => {
       expect(document.activeElement).toBe(root.element)
     }
   })
+  it('keeps an oversized keyboard target in view across resizes until a manual pan', async () => {
+    const resize = sizedViewport(800, 140)
+    const wrapper = setup({ data: chain(), layout: 'right' })
+    await wrapper.get('[data-id=root]').trigger('keydown', { key: 'End' })
+    await nextTick()
+    const leaf = wrapper.get<HTMLElement>('[data-id=end]')
+    for (const key of ['0', '=', '=', '=', '=', '='])
+      await leaf.trigger('keydown', { key, ctrlKey: true })
+    expect(bounds(leaf.element).scale).toBe(3)
+    await resize(440)
+    const { left, right, top, bottom, scale } = bounds(leaf.element)
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(right).toBeLessThanOrEqual(440)
+    expect((top + bottom) / 2).toBeCloseTo((140 - 46) / 2)
+    expect(scale).toBe(3)
+    expect(document.activeElement).toBe(leaf.element)
+
+    const parent = wrapper.get<HTMLElement>('[data-id="4"]').element
+    await pan(wrapper, left - bounds(parent).left)
+    expect(bounds(leaf.element).left).toBeGreaterThan(440)
+    const panned = bounds(parent)
+    await resize(420)
+    expect(bounds(parent)).toEqual(panned)
+  })
   it('keeps the focused leaf visible through keyboard zoom and reset', async () => {
     sizedViewport(375)
     const wrapper = setup({ data: chain(), layout: 'right' })

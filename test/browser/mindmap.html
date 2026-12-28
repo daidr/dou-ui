@@ -92,6 +92,32 @@
         },
         () => h(DouFlowControls),
       )
+      const panelOrder = ref(['A', 'B'])
+      window.swapPanels = () => panelOrder.value.reverse()
+      const ordered = h(
+        DouFlowEditor,
+        {
+          id: 'ordered',
+          style: { width: '900px', height: '400px' },
+          modelValue: { version: 1, nodes: [], edges: [] },
+        },
+        () =>
+          panelOrder.value.map((key) =>
+            h(
+              'div',
+              {
+                key,
+                id: 'panel-' + key,
+                style: {
+                  width: key === 'A' ? '40px' : '100%',
+                  height: key === 'A' ? '160px' : '100px',
+                  background: key === 'A' ? '#dce7fa' : '#d7efea',
+                },
+              },
+              key,
+            ),
+          ),
+      )
       const readonly = ref(true)
       window.setReadOnly = (value) => (readonly.value = value)
       const extensions = [flowKit(), whiteboardKit()]
@@ -124,6 +150,7 @@
                   },
                 }),
               ),
+              ordered,
               collapsedGroup,
               h(DouFlowEditor, {
                 id: 'dynamic',
@@ -138,9 +165,10 @@
       let data = { id: 'leaf', label: '返程车次' }
       for (const label of ['返程安排', '行程规划', '项目计划'])
         data = { id: label, label, children: [data] }
-      window.sidebarMap = createApp(DouMindMap, { data, style: { height: '180px' } }).mount(
-        '#sidebar',
-      )
+      window.sidebarMap = createApp(DouMindMap, {
+        data,
+        style: { height: 'var(--sidebar-height, 180px)' },
+      }).mount('#sidebar')
       window.mountShadow = () => {
         const shadow = document.body
           .appendChild(document.createElement('div'))

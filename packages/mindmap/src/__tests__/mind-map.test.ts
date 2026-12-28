@@ -46,6 +46,7 @@ function sizedViewport(width = 375, height = 400) {
     this: HTMLElement,
   ) {
     if (this.classList.contains('dou-mind-map__tools')) return parseFloat(this.style.height) || 44
+    if (this.classList.contains('dou-mind-map__footer')) return parseFloat(this.style.height) || 46
     return 36
   })
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
@@ -279,16 +280,17 @@ describe('DouMindMap', () => {
       enabled.value = value
       await nextTick()
       expect(wrapper.find('input').exists()).toBe(false)
+      expect(wrapper.find('.dou-mind-map__footer').exists()).toBe(false)
       expect(wrapper.findAll('.dou-mind-map__tools button')).toHaveLength(value ? 1 : 0)
     }
   })
   it('switches built-in groups independently without resetting a search', async () => {
     const wrapper = setup({ toolbar: { zoom: false } })
-    expect(wrapper.find('[title="放大"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="放大"]').exists()).toBe(false)
     await wrapper.get('input').setValue('笔记')
     await wrapper.setProps({ toolbar: { search: false } })
     expect(wrapper.find('input').exists()).toBe(false)
-    expect(wrapper.find('[title="放大"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="放大"]').exists()).toBe(true)
     await wrapper.setProps({ toolbar: { zoom: false, search: false } })
     expect(wrapper.find('.dou-mind-map__tools').exists()).toBe(false)
     await wrapper.setProps({ toolbar: true })
@@ -339,6 +341,19 @@ describe('DouMindMap', () => {
     await nextTick()
     expect([api.query, api.currentResult, api.resultCount]).toEqual(['', 0, 0])
   })
+  it('uses DouInput actions for navigating and clearing a search', async () => {
+    const wrapper = setup()
+    const input = wrapper.get('input[type=search]')
+    await input.setValue('笔记')
+    await wrapper.get('[aria-label="下一个结果"]').trigger('click')
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('ba')
+    await wrapper.get('[aria-label="上一个结果"]').trigger('click')
+    expect(wrapper.get('.is-current').attributes('data-id')).toBe('aa')
+    await wrapper.get('.dou-input__clear').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.is-match').exists()).toBe(false)
+    expect(document.activeElement).toBe(input.element)
+  })
   it('keeps fitted and located topics clear of floating controls as their height changes', async () => {
     const resize = sizedViewport(750, 340)
     const tree = {
@@ -349,7 +364,7 @@ describe('DouMindMap', () => {
     const wrapper = setup({ data: tree, layout: 'right' })
     const first = wrapper.get<HTMLElement>('[data-id="0"]').element
     const tools = wrapper.get<HTMLElement>('.dou-mind-map__tools').element
-    await wrapper.get('[title="适应窗口"]').trigger('click')
+    await wrapper.get('[aria-label="适应窗口"]').trigger('click')
     const before = bounds(first)
     expect(before.top).toBeGreaterThanOrEqual(44)
     tools.style.height = '96px'
@@ -358,6 +373,7 @@ describe('DouMindMap', () => {
     for (const item of wrapper.findAll<HTMLElement>('[role=treeitem]')) {
       expectVisible(item.element)
       expect(bounds(item.element).top).toBeGreaterThanOrEqual(96)
+      expect(bounds(item.element).bottom).toBeLessThanOrEqual(340 - 46)
     }
     await wrapper.get('input').setValue('主题0')
     await nextTick()
@@ -366,6 +382,14 @@ describe('DouMindMap', () => {
     tools.style.height = '150px'
     await resize(750)
     expect(bounds(first).top).toBeGreaterThanOrEqual(150)
+    const last = wrapper.get<HTMLElement>('[data-id="9"]').element
+    await wrapper.get('input').setValue('主题9')
+    await nextTick()
+    expect(bounds(last).bottom).toBeLessThanOrEqual(340 - 46)
+    expect(bounds(last).top).toBeGreaterThanOrEqual(150)
+    wrapper.get<HTMLElement>('.dou-mind-map__footer').element.style.height = '80px'
+    await resize(750)
+    expect(bounds(last).bottom).toBeLessThanOrEqual(340 - 80)
     await wrapper.setProps({ toolbar: false })
     const api = wrapper.vm as unknown as MindMapExpose
     api.fitView()
@@ -442,7 +466,7 @@ describe('DouMindMap', () => {
     sizedViewport(1200, 700)
     const tree = { id: 'top', label: '目录', children: [data] }
     const wrapper = setup({ data: tree, layout: 'right', collapsedKeys: [] })
-    await wrapper.get('[title="放大"]').trigger('click')
+    await wrapper.get('[aria-label="放大"]').trigger('click')
     const branch = wrapper.get<HTMLElement>('[data-id=b]')
     branch.element.focus()
     const before = bounds(branch.element)
@@ -469,7 +493,7 @@ describe('DouMindMap', () => {
       const initial = bounds(root)
       expect(initial.scale).toBe(0.8)
       expect((initial.left + initial.right) / 2).toBe(375 / 2)
-      await wrapper.get('[title="适应窗口"]').trigger('click')
+      await wrapper.get('[aria-label="适应窗口"]').trigger('click')
       expect(bounds(root).scale).toBeLessThan(0.8)
       for (const node of wrapper.findAll<HTMLElement>('[role=treeitem]'))
         expectVisible(node.element)
@@ -478,7 +502,7 @@ describe('DouMindMap', () => {
   it('keeps a zoomed topic visible after the viewport shrinks', async () => {
     const resize = sizedViewport(1000)
     const wrapper = setup({ collapsedKeys: ['root'] })
-    await wrapper.get('[title="放大"]').trigger('click')
+    await wrapper.get('[aria-label="放大"]').trigger('click')
     const root = wrapper.get<HTMLElement>('[data-id=root]').element
     expect(bounds(root).left).toBeGreaterThan(375)
     await resize(375)
@@ -529,7 +553,7 @@ describe('DouMindMap', () => {
       expect(wrapper.get('.is-current').element).toBe(item)
       expect(bounds(item).scale).toBe(1)
       expect(clearance()).toBeGreaterThanOrEqual(8)
-      await wrapper.get('[title="放大"]').trigger('click')
+      await wrapper.get('[aria-label="放大"]').trigger('click')
       const map = wrapper.vm as unknown as MindMapExpose
       expect(await map.focusNode('4')).toBe(true)
       expect(bounds(item).scale).toBe(1.25)
@@ -552,7 +576,7 @@ describe('DouMindMap', () => {
     await input.trigger('keydown', { key: 'Enter', shiftKey: true })
     const item = wrapper.get<HTMLElement>('[data-id="4"]').element
     const toggle = item.querySelector<HTMLElement>('.dou-mind-map__toggle')!
-    const zoom = wrapper.get<HTMLButtonElement>('[title="放大"]')
+    const zoom = wrapper.get<HTMLButtonElement>('[aria-label="放大"]')
     zoom.element.focus()
     await zoom.trigger('click')
     const before = bounds(item)
@@ -633,7 +657,7 @@ describe('DouMindMap', () => {
     const wrapper = setup({ data: tree, collapsedKeys: ['root'] })
     const input = wrapper.get('input')
     input.element.focus()
-    await wrapper.get('[title="放大"]').trigger('click')
+    await wrapper.get('[aria-label="放大"]').trigger('click')
     await input.setValue('末端')
     await nextTick()
     expect(wrapper.find('[data-id=end]').exists()).toBe(false)
@@ -693,8 +717,8 @@ describe('DouMindMap', () => {
       await nextTick()
       expect(wrapper.get('input').attributes('aria-label')).toBe(search)
       expect(wrapper.get('[data-id=root]').attributes('title')).toBe(collapse)
-      expect(wrapper.find(`[title="${fit}"]`).exists()).toBe(true)
-      expect(wrapper.find('[title="+"]').exists()).toBe(true)
+      expect(wrapper.find(`[aria-label="${fit}"]`).exists()).toBe(true)
+      expect(wrapper.find('[aria-label="+"]').exists()).toBe(true)
     }
   })
   it('searches collapsed descendants, preserves other branches, cycles both ways', async () => {

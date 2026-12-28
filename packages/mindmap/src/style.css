@@ -21,96 +21,77 @@
     --ring: var(--dou-color-primary, #486fce);
   }
   .dou-mind-map__tools,
-  .dou-mind-map__search,
-  .dou-mind-map__zoom {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .dou-mind-map__tools {
+  .dou-mind-map__footer {
     position: absolute;
     inset: 0 0 auto;
     z-index: 1;
     pointer-events: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
-    font-size: 13px;
-    line-height: 1.5;
+    gap: 4px;
     padding: 10px 10px 0;
+    font-size: var(--dou-font-size-sm);
+    line-height: var(--dou-font-line-height);
     font-variant-numeric: tabular-nums;
-    color: var(--dou-color-text-secondary, #55677b);
+    color: var(--dou-color-text-secondary);
   }
   .dou-mind-map__tools:empty {
     display: none;
   }
-  .dou-mind-map__tools > * {
+  .dou-mind-map__tools > *,
+  .dou-mind-map__footer > * {
     pointer-events: auto;
     max-width: 100%;
   }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) button,
-  .dou-mind-map__search input {
-    color: inherit;
-    font: inherit;
-    padding: 0;
-    border: none;
-    background: none;
-    outline: none;
+  .dou-mind-map__tools:has(> .dou-mind-map__search) {
+    padding: 12px 12px 0;
   }
-  .dou-mind-map__search,
+  .dou-mind-map__tools .dou-mind-map__search {
+    width: 240px;
+    min-width: 0;
+  }
+  /* DouInput supplies the clear button; keep the native search keyboard. */
+  .dou-mind-map__search input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  .dou-mind-map__count {
+    margin-inline-end: 4px;
+    color: var(--dou-color-text-secondary);
+  }
+  /* Match the flow editor's bottom-left controls without requiring a flow editor. */
+  .dou-mind-map__footer {
+    inset: auto 0 0;
+    padding: 0 12px 12px;
+  }
   .dou-mind-map__zoom {
     box-sizing: border-box;
-    background: var(--dou-mind-map-bg);
-    box-shadow: 0 2px 8px #13233a14;
-    border: 1px solid var(--dou-color-border, #e1e6ed);
-    padding: 2px;
-    border-radius: 9px;
-  }
-  .dou-mind-map__search {
-    flex: 1 1 9em;
-    max-width: fit-content;
-    min-width: 0;
-    padding-left: 9px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--dou-color-border);
+    border-radius: calc(var(--dou-radius-control) + 2px);
+    background-color: var(--dou-color-bg-surface);
+    box-shadow: var(--dou-shadow-sm);
   }
-  .dou-mind-map__search:has(button) {
-    flex-basis: 15em;
-  }
-  .dou-mind-map__search input {
-    width: 9em;
-    min-width: 4em;
-    flex: 1 1 0;
-    padding: 0 5px;
-    height: 28px;
-    color: var(--dou-mind-map-text);
-  }
-  .dou-mind-map__zoom {
-    margin-left: auto;
-  }
-  .dou-mind-map__zoom span {
+  .dou-mind-map__zoom > span {
+    min-width: 48px;
     text-align: center;
-    min-width: 3em;
   }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) button {
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+  .dou-mind-map__zoom button {
+    --dou-button-height: 28px;
+    --dou-button-fg: var(--dou-color-text-secondary);
+    --dou-button-bg-hover: var(--dou-color-bg-muted);
   }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:disabled {
-    opacity: 0.4;
-    cursor: default;
+  .dou-mind-map__zoom button:hover {
+    color: var(--dou-color-text);
   }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) svg {
-    font-size: 16px;
-  }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:hover:not(:disabled) {
-    background: color-mix(in srgb, currentColor 8%, transparent);
-  }
-  :is(.dou-mind-map__search, .dou-mind-map__zoom) button:focus-visible,
-  .dou-mind-map__search:has(input:focus) {
-    outline: 2px solid var(--ring);
+  .dou-mind-map__zoom svg {
+    width: 16px;
+    height: 16px;
   }
   .dou-mind-map__viewport {
     position: relative;

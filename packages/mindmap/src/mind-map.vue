@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useLocale } from 'dou-ui'
+import { DouButton, DouInput, DouTooltip, useLocale } from 'dou-ui'
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  FitToScreenIcon,
+  FocusIcon,
   MinusIcon,
   PlusIcon,
   SearchIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
 import { useViewport } from './viewport'
@@ -76,6 +78,7 @@ const focusRing = ref<string>()
 const pendingSearch = ref<string>()
 const {
   tools,
+  zoomTools,
   viewport,
   scene,
   drawing,
@@ -305,53 +308,68 @@ defineExpose<MindMapExpose>(api)
 
 <template>
   <div class="dou-mind-map">
-    <div
-      v-if="toolbar && (slots.toolbar || showSearch || showZoom)"
-      ref="tools"
-      class="dou-mind-map__tools"
-    >
+    <div v-if="toolbar && (slots.toolbar || showSearch)" ref="tools" class="dou-mind-map__tools">
       <slot v-if="slots.toolbar" name="toolbar" v-bind="api" />
-      <template v-else>
-        <div v-if="showSearch" class="dou-mind-map__search">
-          <SearchIcon />
-          <input
-            v-model="query"
-            type="search"
-            :aria-label="messages.search"
-            :placeholder="messages.search"
-            @keydown.enter="onEnter"
-          />
-          <span aria-live="polite">{{
-            term ? `${api.currentResult}/${api.resultCount}` : ''
+      <DouInput
+        v-else
+        v-model="query"
+        class="dou-mind-map__search"
+        type="search"
+        clearable
+        size="sm"
+        :aria-label="messages.search"
+        :placeholder="messages.search"
+        @keydown.enter="onEnter"
+      >
+        <template #prefix><SearchIcon /></template>
+        <template v-if="term" #suffix>
+          <span class="dou-mind-map__count" aria-live="polite">{{
+            `${api.currentResult}/${api.resultCount}`
           }}</span>
-          <template v-if="term">
-            <button
-              type="button"
+          <DouTooltip :content="messages.previous" shortcut="shift+enter" placement="bottom">
+            <DouButton
+              variant="ghost"
+              size="sm"
               :disabled="!matches.length"
-              :title="messages.previous"
+              :aria-label="messages.previous"
               @click="api.previousResult"
             >
               <ChevronUpIcon />
-            </button>
-            <button
-              type="button"
+            </DouButton>
+          </DouTooltip>
+          <DouTooltip :content="messages.next" shortcut="enter" placement="bottom">
+            <DouButton
+              variant="ghost"
+              size="sm"
               :disabled="!matches.length"
-              :title="messages.next"
+              :aria-label="messages.next"
               @click="api.nextResult"
             >
               <ChevronDownIcon />
-            </button>
-          </template>
-        </div>
-        <div v-if="showZoom" class="dou-mind-map__zoom">
-          <button type="button" :title="messages.zoomOut" @click="api.zoomOut">
-            <MinusIcon />
-          </button>
-          <span>{{ Math.round(scale * 100) }}%</span>
-          <button type="button" :title="messages.zoomIn" @click="api.zoomIn"><PlusIcon /></button>
-          <button type="button" :title="messages.fit" @click="fitView"><FitToScreenIcon /></button>
-        </div>
-      </template>
+            </DouButton>
+          </DouTooltip>
+        </template>
+      </DouInput>
+    </div>
+    <div v-if="!slots.toolbar && showZoom" ref="zoomTools" class="dou-mind-map__footer">
+      <div class="dou-mind-map__zoom">
+        <DouTooltip :content="messages.zoomOut">
+          <DouButton variant="ghost" size="sm" :aria-label="messages.zoomOut" @click="api.zoomOut">
+            <ZoomOutIcon />
+          </DouButton>
+        </DouTooltip>
+        <span>{{ Math.round(scale * 100) }}%</span>
+        <DouTooltip :content="messages.zoomIn">
+          <DouButton variant="ghost" size="sm" :aria-label="messages.zoomIn" @click="api.zoomIn">
+            <ZoomInIcon />
+          </DouButton>
+        </DouTooltip>
+        <DouTooltip :content="messages.fit">
+          <DouButton variant="ghost" size="sm" :aria-label="messages.fit" @click="fitView">
+            <FocusIcon />
+          </DouButton>
+        </DouTooltip>
+      </div>
     </div>
     <div
       ref="viewport"

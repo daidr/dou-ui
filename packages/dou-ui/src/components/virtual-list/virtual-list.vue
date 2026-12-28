@@ -87,12 +87,17 @@ const viewport = computed(
   () => viewportSize.value || (typeof props.height === 'number' ? props.height : 0),
 )
 
-const range = computed(() => {
+const range = computed<{ from: number; to: number }>((previous) => {
   const count = props.items.length
   if (!count) return { from: 0, to: 0 }
-  const { find } = offsets.value
-  const first = find(scrollTop.value)
-  const last = find(scrollTop.value + Math.max(viewport.value, 1) - 1)
+  const { find, total } = offsets.value
+  // Keep observing every mounted row while the slots are empty. Any one
+  // of them may be the only row to regain content and trigger a resize.
+  if (!total && previous && previous.to > previous.from && previous.from < count) {
+    return { from: previous.from, to: Math.min(count, previous.to) }
+  }
+  const first = total ? find(scrollTop.value) : 0
+  const last = total ? find(scrollTop.value + Math.max(viewport.value, 1) - 1) : 0
   return {
     from: Math.max(0, first - props.overscan),
     to: Math.min(count, last + 1 + props.overscan),
@@ -140,9 +145,9 @@ function onScroll(event: Event) {
       previous.index < props.items.length &&
       previous.start + previous.origin < top + viewport.value &&
       anchor.start + anchor.origin < top &&
-      !measuredSizes.isMeasured(anchor.key)
+      !measuredSizes.isMeasuredOnPage(anchor.key)
     ) {
-      remember(el, top, top, previous.index)
+      remember(el, top, top, { index: previous.index, reason: 'estimate' })
     }
   }
   emit('scroll', event)
@@ -174,6 +179,8 @@ interface ScrollAnchor {
   offset: number
   top: number
   origin: number
+  padding: number
+  pagination: boolean
 }
 let anchor: ScrollAnchor | undefined
 
@@ -185,55 +192,86 @@ function itemOrigin(el: HTMLElement) {
   return (Number.parseFloat(getComputedStyle(spacer).marginTop) || 0) + touch.pendingShift(el)
 }
 
-function remember(el: HTMLElement, top = logicalTopOf(el), target = top, heldIndex?: number) {
-  if (!measured.value || !props.items.length) return (anchor = undefined)
+// ChatList offsets a change in the gap (item padding) with the opposite
+// change in the spacer margin. A top inset change only moves the spacer.
+function itemPadding(el: HTMLElement) {
+  const row = el.firstElementChild?.querySelector('[data-index]')
+  return row ? Number.parseFloat(getComputedStyle(row).paddingTop) || 0 : 0
+}
+
+function remember(
+  el: HTMLElement,
+  top = logicalTopOf(el),
+  target = top,
+  hold?: { index: number; reason: 'estimate' | 'pagination' },
+) {
+  if (!measured.value || !offsets.value.total) return (anchor = undefined)
   const origin = itemOrigin(el)
-  const index = heldIndex ?? offsets.value.find(target - origin)
+  const index = hold?.index ?? offsets.value.find(target - origin)
   const start = offsets.value.start(index)
   anchor = {
     key: keyOf(props.items[index]!, index),
     index,
     top,
     origin,
+    padding: itemPadding(el),
+    pagination: hold?.reason === 'pagination',
     start,
     offset: start - target,
   }
 }
 
-function restoreTarget(el: HTMLElement, top: number, target: number, heldIndex?: number) {
+function restoreTarget(el: HTMLElement, top: number, target: number, paginationIndex?: number) {
   touch.shiftScroll(el, target - top)
   const actual = logicalTopOf(el)
   scrollTop.value = actual
   // Keep fractions skipped by shiftScroll or rounded by the browser, but
   // don't carry a clamped scroll target past the end of the list.
-  if (Math.abs(actual - target) < 1) remember(el, actual, target, heldIndex)
-  else remember(el, actual)
+  if (Math.abs(actual - target) >= 1) return remember(el, actual)
+  remember(
+    el,
+    actual,
+    target,
+    paginationIndex === undefined ? undefined : { index: paginationIndex, reason: 'pagination' },
+  )
 }
 
 function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
   if (!measured.value || !props.items.length) return
   const top = logicalTopOf(el)
+  // When every row is empty all starts coincide. There is no visible row
+  // to preserve, and find(0) would otherwise select the last one.
+  if (!previous.total || !offsets.value.total) {
+    scrollTop.value = top
+    remember(el, top)
+    return
+  }
+  const origin = itemOrigin(el)
+  const marginOnly = anchor && anchor.origin !== origin && anchor.padding === itemPadding(el)
+  const previousOrigin = !anchor || marginOnly ? origin : anchor.origin
+  // The tail of a prepended row can occupy the top gap. Keep the original
+  // message through delayed resizes while it still sits in the current gap.
+  const inTopGap = anchor?.pagination && anchor.offset <= 0 && anchor.offset + origin > 0
   // Validate against the old layout, including the old margin when a gap
   // changes. A changed estimate can move a row without changing its key.
   const held =
     anchor?.top === top &&
+    (!marginOnly || inTopGap) &&
     anchor.index < props.items.length &&
     anchor.start === previous.start(anchor.index) &&
     keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
       ? anchor
       : undefined
-  const index = held?.index ?? previous.find(top - (anchor?.origin ?? itemOrigin(el)))
+  const index = held?.index ?? previous.find(top - previousOrigin)
   const offset = held?.offset ?? previous.start(index) - top
-  // A message held at the top through a prepend can have a small positive
-  // gap before it. Keep it through delayed resizes, not just the first one.
-  // Otherwise reselect after a collapse or an initial estimate correction.
-  const inTopGap = held && offset <= 0 && offset + held.origin > 0
-  restoreTarget(el, top, offsets.value.start(index) - offset, inTopGap ? index : undefined)
+  restoreTarget(el, top, offsets.value.start(index) - offset, held && inTopGap ? index : undefined)
 }
 
 function syncScroll(el: HTMLElement) {
   scrollTop.value = logicalTopOf(el)
-  remember(el)
+  // Absorbing the temporary iOS margin changes the native scrollTop, but
+  // the logical location and its exact pagination anchor can be unchanged.
+  if (anchor?.top !== scrollTop.value) remember(el, scrollTop.value)
 }
 watch(
   pendingOffset,

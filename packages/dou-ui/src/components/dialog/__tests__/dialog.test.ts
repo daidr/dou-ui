@@ -32,6 +32,27 @@ function withModel(props: Record<string, unknown> = {}) {
 }
 
 describe('DouDialog', () => {
+  it('switches body padding in place without affecting a nested dialog', async () => {
+    const wrapper = mount(DouDialog, {
+      props: { open: true, teleport: false, title: '预览' },
+      slots: {
+        default: () => h(DouDialog, { open: true, teleport: false, closable: false }),
+      },
+      attachTo: document.body,
+    })
+    await settle()
+    const [outer, inner] = document.querySelectorAll('.dou-dialog__panel')
+    const modifier = 'dou-dialog--body-padding-none'
+    expect(outer!.classList.contains(modifier)).toBe(false)
+    await wrapper.setProps({ bodyPadding: 'none' })
+    expect(outer!.classList.contains(modifier)).toBe(true)
+    expect(inner!.classList.contains(modifier)).toBe(false)
+    await wrapper.setProps({ bodyPadding: 'default' })
+    expect(outer!.classList.contains(modifier)).toBe(false)
+    expect(outer!.contains(inner!)).toBe(true)
+    wrapper.unmount()
+  })
+
   it('renders nothing until first opened', () => {
     withModel()
     expect(dialog()).toBeNull()

@@ -10,6 +10,14 @@
 
 <DocDemo src="dialog/basic" />
 
+## 正文贴边
+
+用 `body-padding="none"` 去掉正文四周的内边距，包括标题栏下方的 8px。适合展示图片、表格等自带布局的内容。标题栏、关闭按钮和底部操作栏保留原有间距。
+
+在图片预览中切换内边距，或打开函数式对话框对比效果。
+
+<DocDemo src="dialog/body-padding" />
+
 ## 放入表单
 
 给第一个输入框加上 `autofocus`，打开时焦点直接落在它上面；否则落在面板本身，读屏先读出标题。
@@ -43,6 +51,8 @@
 <DocDemo src="dialog/function-call" />
 
 只传一个字符串时，它就是正文：`dialog.confirm('确定发布吗？')`。
+
+`dialog` 和 `useDialog()` 的三种方法都支持 `bodyPadding: 'none'`。此时 `content` 占满面板内宽，标题和语气图标排在正文上方，标题下的 4px 间距也会去掉。只有图标时，图标单独占一行。`prompt` 的输入框和校验提示保留原有间距。省略 `content` 时沿用默认布局。
 
 ### 异步确认
 
@@ -79,22 +89,23 @@ const dialog = useDialog()
 
 ### Props
 
-| 名称             | 说明                                | 类型                                                | 默认值   |
-| ---------------- | ----------------------------------- | --------------------------------------------------- | -------- |
-| `open`           | 是否打开，配合 `v-model:open`       | `boolean`                                           | `false`  |
-| `title`          | 标题，同时为对话框命名              | `string`                                            | —        |
-| `width`          | 面板宽度；数字为 px                 | `string \| number`                                  | `480px`  |
-| `centered`       | 垂直居中                            | `boolean`                                           | `false`  |
-| `closable`       | 显示右上角的关闭按钮                | `boolean`                                           | `true`   |
-| `closeOnMask`    | 点击遮罩关闭                        | `boolean`                                           | `true`   |
-| `closeOnEscape`  | 按 `Esc` 关闭                       | `boolean`                                           | `true`   |
-| `lockScroll`     | 打开期间锁定页面滚动                | `boolean`                                           | `true`   |
-| `destroyOnClose` | 关闭后卸载内容                      | `boolean`                                           | `false`  |
-| `beforeClose`    | 关闭前调用，返回 `false` 则保持打开 | `() => boolean \| void \| Promise<boolean \| void>` | —        |
-| `teleport`       | 渲染到哪里；`false` 为原地渲染      | `string \| HTMLElement \| false`                    | `'body'` |
-| `draggable`      | 按住标题栏拖动面板                  | `boolean`                                           | `false`  |
-| `fullscreen`     | 全屏，配合 `v-model:fullscreen`     | `boolean`                                           | `false`  |
-| `fullscreenable` | 标题栏显示全屏切换按钮              | `boolean`                                           | `false`  |
+| 名称             | 说明                                | 类型                                                | 默认值      |
+| ---------------- | ----------------------------------- | --------------------------------------------------- | ----------- |
+| `open`           | 是否打开，配合 `v-model:open`       | `boolean`                                           | `false`     |
+| `title`          | 标题，同时为对话框命名              | `string`                                            | —           |
+| `width`          | 面板宽度；数字为 px                 | `string \| number`                                  | `480px`     |
+| `bodyPadding`    | 正文内边距，`none` 让默认插槽贴边   | `'default' \| 'none'`                               | `'default'` |
+| `centered`       | 垂直居中                            | `boolean`                                           | `false`     |
+| `closable`       | 显示右上角的关闭按钮                | `boolean`                                           | `true`      |
+| `closeOnMask`    | 点击遮罩关闭                        | `boolean`                                           | `true`      |
+| `closeOnEscape`  | 按 `Esc` 关闭                       | `boolean`                                           | `true`      |
+| `lockScroll`     | 打开期间锁定页面滚动                | `boolean`                                           | `true`      |
+| `destroyOnClose` | 关闭后卸载内容                      | `boolean`                                           | `false`     |
+| `beforeClose`    | 关闭前调用，返回 `false` 则保持打开 | `() => boolean \| void \| Promise<boolean \| void>` | —           |
+| `teleport`       | 渲染到哪里；`false` 为原地渲染      | `string \| HTMLElement \| false`                    | `'body'`    |
+| `draggable`      | 按住标题栏拖动面板                  | `boolean`                                           | `false`     |
+| `fullscreen`     | 全屏，配合 `v-model:fullscreen`     | `boolean`                                           | `false`     |
+| `fullscreenable` | 标题栏显示全屏切换按钮              | `boolean`                                           | `false`     |
 
 ### Events
 
@@ -135,29 +146,30 @@ const dialog = useDialog()
 
 ### 函数的选项
 
-| 名称            | 说明                                                          | 类型                                                            | 默认值   |
-| --------------- | ------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
-| `title`         | 标题                                                          | `string`                                                        | —        |
-| `content`       | 正文；可以是返回 VNode 的函数                                 | `string \| () => VNodeChild`                                    | —        |
-| `tone`          | 语气：加语气图标；`danger` 时确定按钮为红色、焦点先落在取消上 | `Tone`                                                          | —        |
-| `confirmText`   | 确定按钮文字                                                  | `string`                                                        | 语言包   |
-| `cancelText`    | 取消按钮文字（`alert` 没有）                                  | `string`                                                        | 语言包   |
-| `width`         | 面板宽度；数字为 px                                           | `string \| number`                                              | `420`    |
-| `closeOnMask`   | 点击遮罩视为取消                                              | `boolean`                                                       | `false`  |
-| `closeOnEscape` | 按 `Esc` 视为取消                                             | `boolean`                                                       | `true`   |
-| `onConfirm`     | 按下确定时调用；返回 Promise 时等它完成，被拒绝则保持打开     | `(value) => unknown`                                            | —        |
-| `defaultValue`  | `prompt` 输入框的初始值                                       | `string`                                                        | `''`     |
-| `placeholder`   | `prompt` 输入框的占位文字                                     | `string`                                                        | —        |
-| `inputType`     | `prompt` 输入框的 `type`                                      | `'text' \| 'password' \| 'email' \| 'url' \| 'tel' \| 'number'` | `'text'` |
-| `validate`      | `prompt` 关闭前校验；返回 `false` 或一段文字时保持打开        | `(value) => boolean \| string \| void \| Promise<…>`            | —        |
+| 名称            | 说明                                                          | 类型                                                            | 默认值      |
+| --------------- | ------------------------------------------------------------- | --------------------------------------------------------------- | ----------- |
+| `title`         | 标题                                                          | `string`                                                        | —           |
+| `content`       | 正文；可以是返回 VNode 的函数                                 | `string \| () => VNodeChild`                                    | —           |
+| `bodyPadding`   | 正文内边距，`none` 让 `content` 贴边                          | `'default' \| 'none'`                                           | `'default'` |
+| `tone`          | 语气：加语气图标；`danger` 时确定按钮为红色、焦点先落在取消上 | `Tone`                                                          | —           |
+| `confirmText`   | 确定按钮文字                                                  | `string`                                                        | 语言包      |
+| `cancelText`    | 取消按钮文字（`alert` 没有）                                  | `string`                                                        | 语言包      |
+| `width`         | 面板宽度；数字为 px                                           | `string \| number`                                              | `420`       |
+| `closeOnMask`   | 点击遮罩视为取消                                              | `boolean`                                                       | `false`     |
+| `closeOnEscape` | 按 `Esc` 视为取消                                             | `boolean`                                                       | `true`      |
+| `onConfirm`     | 按下确定时调用；返回 Promise 时等它完成，被拒绝则保持打开     | `(value) => unknown`                                            | —           |
+| `defaultValue`  | `prompt` 输入框的初始值                                       | `string`                                                        | `''`        |
+| `placeholder`   | `prompt` 输入框的占位文字                                     | `string`                                                        | —           |
+| `inputType`     | `prompt` 输入框的 `type`                                      | `'text' \| 'password' \| 'email' \| 'url' \| 'tel' \| 'number'` | `'text'`    |
+| `validate`      | `prompt` 关闭前校验；返回 `false` 或一段文字时保持打开        | `(value) => boolean \| string \| void \| Promise<…>`            | —           |
 
 ### CSS 变量
 
-| 变量                   | 说明                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------- |
-| `--dou-dialog-mask`    | 遮罩颜色                                                                                          |
-| `--dou-dialog-bg`      | 面板底色                                                                                          |
-| `--dou-dialog-width`   | 默认宽度                                                                                          |
-| `--dou-dialog-top`     | 不居中时离顶部的距离                                                                              |
-| `--dou-dialog-radius`  | 圆角                                                                                              |
-| `--dou-dialog-padding` | 内边距；有标题、关闭按钮（`closable` 默认开启）或全屏按钮时会显示标题栏，这时正文上边距固定为 8px |
+| 变量                   | 说明                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--dou-dialog-mask`    | 遮罩颜色                                                                                                  |
+| `--dou-dialog-bg`      | 面板底色                                                                                                  |
+| `--dou-dialog-width`   | 默认宽度                                                                                                  |
+| `--dou-dialog-top`     | 不居中时离顶部的距离                                                                                      |
+| `--dou-dialog-radius`  | 圆角                                                                                                      |
+| `--dou-dialog-padding` | 标题栏、底栏和默认正文共用的内边距。显示标题栏时默认正文顶部为 8px；`bodyPadding="none"` 时正文四边均为 0 |

@@ -1,6 +1,7 @@
-import { createApp, defineComponent, h, nextTick } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, createCommentVNode, defineComponent, h, nextTick, ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouUI, dialog, en, useDialog } from '../../../index'
+import type { VNodeChild } from 'vue'
 import type { DialogApi } from '../../../index'
 
 afterEach(() => {
@@ -20,6 +21,103 @@ const button = (name: 'confirm' | 'cancel') => last<HTMLButtonElement>(`.dou-dia
 const flush = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('dialog', () => {
+  it.each(['alert', 'confirm', 'prompt'] as const)(
+    '%s pads only the surrounding controls',
+    async (kind) => {
+      const handle = dialog[kind]({
+        title: '图片预览',
+        content: () => h('img', { alt: '远山' }),
+        tone: 'primary',
+        bodyPadding: 'none',
+      })
+      await settle()
+      const box = panel()!
+      expect(box.classList.contains('dou-dialog--body-padding-none')).toBe(true)
+      expect(box.querySelector('.dou-dialog-box__main.is-flush')).not.toBeNull()
+      expect(document.getElementById(box.getAttribute('aria-labelledby')!)?.textContent).toBe(
+        '图片预览',
+      )
+      expect(
+        document.getElementById(box.getAttribute('aria-describedby')!)?.querySelector('img')?.alt,
+      ).toBe('远山')
+      handle.close()
+
+      const text = dialog[kind]('正文', { bodyPadding: 'none' })
+      await settle()
+      expect(panel()!.querySelector('.is-flush .dou-dialog-box__content')?.textContent).toBe('正文')
+      text.close()
+    },
+  )
+
+  it('keeps the original layout when there is no content to expand', async () => {
+    const answer = dialog.prompt({ title: '重命名', bodyPadding: 'none' })
+    await settle()
+    expect(panel()!.classList.contains('dou-dialog--body-padding-none')).toBe(false)
+    expect(panel()!.querySelector('.is-flush')).toBeNull()
+    expect(document.activeElement).toBe(panel()!.querySelector('input'))
+    answer.close()
+    expect(await answer).toBeNull()
+  })
+
+  it('keeps the title padded when the renderer returns only empty nodes', async () => {
+    const content = vi.fn<() => VNodeChild>(() => [null, false, ' ', createCommentVNode()])
+    const answer = dialog.confirm({ title: '确认发布？', content, bodyPadding: 'none' })
+    await settle()
+    expect(content).toHaveBeenCalledTimes(1)
+    expect(panel()!.classList.contains('dou-dialog--body-padding-none')).toBe(false)
+    expect(panel()!.querySelector('.dou-dialog-box__content')).toBeNull()
+    expect(panel()!.hasAttribute('aria-describedby')).toBe(false)
+    answer.close()
+  })
+
+  it('keeps grouped VNode children and drops the description when every group is empty', async () => {
+    const show = ref(true)
+    const content = vi.fn<() => VNodeChild>(() => [
+      [null, createCommentVNode()],
+      [[show.value ? h('strong', '确认删除？') : false]],
+    ])
+    const answer = dialog.confirm({ content, bodyPadding: 'none' })
+    await settle()
+    const box = panel()!
+    const description = () => document.getElementById(box.getAttribute('aria-describedby')!)
+    expect(description()?.querySelector('strong')?.textContent).toBe('确认删除？')
+    show.value = false
+    await settle()
+    expect(box.hasAttribute('aria-describedby')).toBe(false)
+    expect(box.querySelector('.is-flush, .dou-dialog-box__content')).toBeNull()
+    show.value = true
+    await settle()
+    expect(description()?.textContent).toBe('确认删除？')
+    expect(box.querySelector('.is-flush')).not.toBeNull()
+    expect(content).toHaveBeenCalledTimes(3)
+    answer.close()
+  })
+
+  it('uses a single render result for both the layout and the reactive message', async () => {
+    const count = ref<number | null>(null)
+    const content = vi.fn<() => VNodeChild>(() => count.value)
+    const answer = dialog.prompt({ content, bodyPadding: 'none' })
+    await settle()
+    const box = panel()!
+    const input = box.querySelector('input')!
+    const modifier = 'dou-dialog--body-padding-none'
+    expect(content).toHaveBeenCalledTimes(1)
+    expect(box.classList.contains(modifier)).toBe(false)
+    count.value = 0
+    await settle()
+    expect(content).toHaveBeenCalledTimes(2)
+    expect(box.classList.contains(modifier)).toBe(true)
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toBe('0')
+    count.value = null
+    await settle()
+    expect(content).toHaveBeenCalledTimes(3)
+    expect(box.classList.contains(modifier)).toBe(false)
+    expect(box.querySelector('.is-flush, .dou-dialog-box__content')).toBeNull()
+    expect(box.hasAttribute('aria-describedby')).toBe(false)
+    expect(document.activeElement).toBe(input)
+    answer.close()
+  })
+
   it('confirm resolves true on OK and labels an alertdialog', async () => {
     const answer = dialog.confirm({ title: '删除项目？', content: '此操作无法撤销。' })
     await settle()
@@ -151,8 +249,9 @@ describe('dialog', () => {
     )
       .use(DouUI, { locale: en })
       .mount(host)
-    void api.confirm('Sure?')
+    void api.confirm('Sure?', { bodyPadding: 'none' })
     await settle()
+    expect(panel()!.querySelector('.is-flush .dou-dialog-box__content')?.textContent).toBe('Sure?')
     expect(button('confirm')?.textContent).toContain('OK')
     expect(button('cancel')?.textContent).toContain('Cancel')
   })

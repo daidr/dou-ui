@@ -466,7 +466,12 @@ try {
   const touchStrip = touch.locator('#wrap .dou-canvas-toolbar__scroll')
   await touch.locator('#wrap').evaluate((el) => (el.style.width = '124px'))
   const scene = touch.locator('#wrap [role=tree]')
-  await touchStrip.locator('button').first().waitFor()
+  // The toolbar may already overflow at 206px. Wait for ResizeObserver to
+  // center the map at 124px before measuring the effect of a toolbar swipe.
+  await settle(touch)
+  const narrowMap = await touch.locator('#wrap').boundingBox()
+  const rootTopic = await scene.getByRole('treeitem').boundingBox()
+  assert.ok(Math.abs(rootTopic.x + rootTopic.width / 2 - narrowMap.x - narrowMap.width / 2) < 1)
   await touch.locator('#wrap .has-more-right').waitFor()
   const beforeSwipe = await scene.evaluate((el) => el.style.transform)
   await swipe(touch, touchStrip)

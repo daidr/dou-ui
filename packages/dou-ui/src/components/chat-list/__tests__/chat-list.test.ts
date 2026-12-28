@@ -590,6 +590,59 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
+  it('keeps a partly visible message in place throughout expansion and collapse', async () => {
+    const ro = createFakeResizeObserver()
+    const wrapper = mount(DouChatList, {
+      props: { items: makeVirtualMsgs(0, 20), itemKey: 'id', estimateSize: 100, autoScroll: false },
+      attachTo: document.body,
+    })
+    const el = wrapper.get('.dou-virtual-list').element as HTMLElement
+    sized(el, 2000, 400)
+    const row = wrapper.get('[data-index="1"]').element
+    const resize = (height: number) => ro.fire(new Map([[row, height]]), (target) => target === row)
+    resize(215.25)
+    el.scrollTop = 227.75 // The message starts at 100, with 87.5px still visible.
+    await wrapper.get('.dou-virtual-list').trigger('scroll')
+
+    for (const height of [236, 260.5, 274.5, 254, 223.5, 215.25]) {
+      resize(height)
+      await nextTick()
+      expect(el.scrollTop).toBe(227.75)
+    }
+    wrapper.unmount()
+  })
+
+  it('compensates only rows ending at or above the viewport before a resize', async () => {
+    const ro = createFakeResizeObserver()
+    const wrapper = mount(DouChatList, {
+      props: { items: makeVirtualMsgs(0, 20), itemKey: 'id', estimateSize: 100, autoScroll: false },
+      attachTo: document.body,
+    })
+    const el = wrapper.get('.dou-virtual-list').element as HTMLElement
+    sized(el, 2000, 400)
+    const above = wrapper.get('[data-index="0"]').element
+    const edge = wrapper.get('[data-index="1"]').element
+    const resize = (first: number, second: number) => {
+      const sizes = new Map([
+        [above, first],
+        [edge, second],
+      ])
+      ro.fire(sizes, (target) => sizes.has(target))
+    }
+    resize(100, 100)
+    el.scrollTop = 200
+    await wrapper.get('.dou-virtual-list').trigger('scroll')
+    resize(120, 160) // Both were fully above the view, including the one ending at 200.
+    expect(el.scrollTop).toBe(280)
+    await nextTick()
+
+    el.scrollTop = 279.5 // Half a pixel of the second row is now visible.
+    await wrapper.get('.dou-virtual-list').trigger('scroll')
+    resize(100, 100) // Only the first row's shrinkage should move the viewport.
+    expect(el.scrollTop).toBe(259.5)
+    wrapper.unmount()
+  })
+
   it('does not bounce back to bottom in virtual mode when crossing range.from with sub-pixel heights or unmeasured items', async () => {
     const ro = createFakeResizeObserver()
     const items = ref(Array.from({ length: 40 }, (_, id) => ({ id, text: `消息 ${id}` })))

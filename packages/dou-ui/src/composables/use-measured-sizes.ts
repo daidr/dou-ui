@@ -31,7 +31,7 @@ export interface UseMeasuredSizesOptions<K> {
  * Item offsets for a list whose items are measured once rendered.
  *
  * Unmeasured items count at their estimate. Rendered items are watched for
- * size changes; when one above the top of the view changes, the scroll
+ * size changes; when one entirely above the view changes, the scroll
  * position moves by the same amount, so what the reader sees stays put. On
  * iOS hosts with native `scrollend` support, positive growth during touch or
  * momentum scrolling is deferred via negative `margin-top` and absorbed atomically.
@@ -82,9 +82,12 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       const before = sizeOf(index)
       const diff = size - before
       if (known.has(key) && Math.abs(diff) < 0.01) continue
+      // Use the old bounds: a visible item can expand below the reader's
+      // position, while a fully scrolled-out item can grow into the view.
+      const start = startOf(index)
+      if (start < top && start + before <= top) shift += diff
       known.set(key, size)
       changed = true
-      if (startOf(index) < top) shift += diff
     }
     if (!changed) return
     version.value++

@@ -14,6 +14,27 @@ function center(box: Box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 
+// Leave at least five sixths of each available dimension for the drawing.
+function viewPadding(size: number, limit: number) {
+  return Math.min(limit, size / 12)
+}
+
+function layoutChanged(previous: Map<string, Box>, current: Map<string, Box>) {
+  if (previous.size !== current.size) return true
+  for (const [id, box] of current) {
+    const old = previous.get(id)
+    if (
+      !old ||
+      old.x !== box.x ||
+      old.y !== box.y ||
+      old.width !== box.width ||
+      old.height !== box.height
+    )
+      return true
+  }
+  return false
+}
+
 export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const tools = ref<HTMLElement>()
   const controls = ref<HTMLElement>()
@@ -41,10 +62,12 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const el = viewport.value
     const map = drawing.value
     if (!el || !map || !el.clientWidth || !el.clientHeight) return
+    const w = el.clientWidth
+    const h = bottom - inset
     const fullScale = Math.min(
       1,
-      Math.max(1, el.clientWidth - 64) / map.width,
-      Math.max(1, bottom - inset - 64) / map.height,
+      Math.max(1, w - 2 * viewPadding(w, 32)) / map.width,
+      Math.max(1, h - 2 * viewPadding(h, 32)) / map.height,
     )
     const next = initial ? Math.max(0.8, fullScale) : fullScale
     // A scale-dependent slot can unwrap or disappear after a shrink. Only
@@ -120,13 +143,15 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
 
   function measure() {
     if (!scene.value || !viewport.value) return
-    const before = drawing.value?.boxes.get(active.value)
+    const previous = drawing.value?.boxes
+    const before = previous?.get(active.value)
     // Panning can leave the keyboard tab stop outside the area being read.
     const target = targetBox(active.value)
     const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
     const nextInset = tools.value?.offsetHeight ?? 0
     const nextBottom = clientHeight - (controls.value?.offsetHeight ?? 0)
+    const narrowed = clientWidth < width || nextInset > inset || nextBottom < bottom
     if (width !== clientWidth || bottom !== nextBottom || !tools.value) shrink = undefined
     inset = nextInset
     width = clientWidth
@@ -150,15 +175,19 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     drawing.value = layout
     const after = drawing.value.boxes.get(active.value)
     if (mode !== 'manual') fit(mode === 'initial')
-    else if (!before || !after) fitView()
+    else if (!previous || !before || !after) fitView()
     else {
       // Pin the operated topic, not the root or the bounds of its subtree.
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
-      // Closing a panel adds space. Don't reapply navigation margins to a
-      // still-visible topic that the user deliberately panned to an edge.
+      // Closing a panel can raise the readability threshold without hiding
+      // any content. Only recover a partial view after a shrink or reflow.
       const current = targetBox(active.value)!
-      if ((wasVisible && !contains(current)) || !hasReadableTopic()) reveal(active.value, false)
+      if (
+        (wasVisible && !contains(current)) ||
+        (!hasReadableTopic() && (narrowed || layoutChanged(previous, layout.boxes)))
+      )
+        reveal(active.value, false)
     }
   }
 
@@ -193,8 +222,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     mode = 'manual'
     if ((!readable || z >= 0.85) && contains(box, 8)) return true
     // Leave room for the focus ring without spending a short canvas on padding.
-    const padX = Math.min(20, w / 12)
-    const padY = Math.min(20, h / 12)
+    const padX = viewPadding(w, 20)
+    const padY = viewPadding(h, 20)
     scale.value = Math.min(
       readable ? Math.max(1, z) : z,
       (w - 2 * padX) / box.width,

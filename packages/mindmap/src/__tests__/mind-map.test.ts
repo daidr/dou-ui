@@ -137,7 +137,7 @@ describe('DouMindMap', () => {
             : this.childElementCount
               ? 30
               : 0
-        return 63
+        return 116
       })
       const wrapper = mount(DouMindMap, {
         props: { data: { id: 'root', label: '主题' } },
@@ -155,7 +155,7 @@ describe('DouMindMap', () => {
         await nextTick()
         for (let i = 0; i < 6; i++) await resize(300)
         const stable = api.scale
-        expect(stable).toBeCloseTo(52 / 63)
+        expect(stable).toBeCloseTo(5 / 6)
         await resize(300)
         expect(api.scale).toBe(stable)
       }
@@ -179,7 +179,7 @@ describe('DouMindMap', () => {
     ) {
       if (this.classList.contains('dou-mind-map__tools'))
         return this.childElementCount === 2 ? 104 : 54
-      return 63
+      return 116
     })
     const wrapper = mount(DouMindMap, {
       props: { data: { id: 'root', label: '主题' } },
@@ -188,15 +188,15 @@ describe('DouMindMap', () => {
     const api = wrapper.vm as unknown as MindMapExpose
     await nextTick()
     api.fitView()
-    expect(api.scale).toBeCloseTo(52 / 63)
+    expect(api.scale).toBeCloseTo(5 / 6)
     for (const open of [true, false, true, false]) {
       expanded.value = open
       await nextTick()
       await resize(300)
-      expect(api.scale).toBeCloseTo((open ? 2 : 52) / 63)
+      expect(api.scale).toBeCloseTo(((open ? 66 : 116) * 5) / 6 / 116)
     }
     api.fitView()
-    expect(api.scale).toBeCloseTo(52 / 63)
+    expect(api.scale).toBeCloseTo(5 / 6)
   })
   it('keeps a visible tab stop when the parent collapses a result in the search tick', async () => {
     sizedViewport(900, 400)
@@ -527,6 +527,15 @@ describe('DouMindMap', () => {
         expectVisible(node.element)
     },
   )
+  it('caps fit margins at 32px on a regular canvas and scales them on narrow screens', async () => {
+    const resize = sizedViewport(600)
+    const wrapper = setup({ data: chain() })
+    const root = wrapper.get<HTMLElement>('[data-id=root]').element
+    await wrapper.get('[aria-label="适应窗口"]').trigger('click')
+    expect(bounds(root).left).toBeCloseTo(32)
+    await resize(96)
+    expect(bounds(root).left).toBeCloseTo(8)
+  })
   it('keeps a zoomed topic visible after the viewport shrinks', async () => {
     const resize = sizedViewport(1000)
     const wrapper = setup({ collapsedKeys: ['root'] })

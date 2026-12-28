@@ -57,7 +57,39 @@ try {
     await map.getByRole('search').waitFor({ state: 'hidden' })
     assert.deepEqual(await result.boundingBox(), before, 'closing search preserves the view')
   }
-  process.stdout.write('PASS Mind map toolbar wrapping, search clearance and pan position\n')
+  const short = page.locator('#short')
+  const search = short.getByRole('button', { name: '搜索主题' })
+  const input = short.getByRole('textbox')
+  const topic = short.locator('.is-current')
+  await search.click()
+  const panel = await short.getByRole('search').boundingBox()
+  const footer = await short.locator('.dou-mind-map__footer').boundingBox()
+  await short.getByRole('button', { name: '适应窗口' }).click()
+  const fitted = await topic.boundingBox()
+  assert.ok(fitted.height >= 30, `fitted topic shrank to ${fitted.height}px`)
+  assert.ok(fitted.y >= panel.y + panel.height && fitted.y + fitted.height <= footer.y)
+
+  // Locate again, then deliberately leave only part of the title above the controls.
+  await input.fill('项目计')
+  for (let i = 0; i < 3; i++) await short.getByRole('button', { name: '放大' }).click()
+  const canvas = await short.boundingBox()
+  await page.mouse.move(canvas.x + 320, canvas.y + 90)
+  await page.mouse.down()
+  await page.mouse.move(canvas.x + 320, canvas.y + 115)
+  await page.mouse.up()
+  await input.focus()
+  const panned = await topic.boundingBox()
+  assert.ok(footer.y - panned.y > 20 && footer.y - panned.y < panned.height / 2)
+  await input.press('Escape')
+  await short.getByRole('search').waitFor({ state: 'hidden' })
+  // Include the ResizeObserver notification after the panel is removed.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.deepEqual(await topic.boundingBox(), panned, 'closing search preserves partial titles')
+  process.stdout.write(
+    'PASS Mind map toolbar wrapping, search clearance, fitting and pan position\n',
+  )
 } finally {
   await browser?.close()
   await server.close()

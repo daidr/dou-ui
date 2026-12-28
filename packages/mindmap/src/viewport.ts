@@ -64,9 +64,17 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (!el || !map || !el.clientWidth || !el.clientHeight) return
     const w = el.clientWidth
     const h = bottom - inset
+    // A collapsed branch can end at a toggle beyond the last title.
+    let left = map.left
+    let right = map.left + map.width
+    for (const id of toggles.keys()) {
+      const box = targetBox(id)!
+      left = Math.min(left, box.x)
+      right = Math.max(right, box.x + box.width)
+    }
     const fullScale = Math.min(
       1,
-      Math.max(1, w - 2 * viewPadding(w, 32)) / map.width,
+      Math.max(1, w - 2 * viewPadding(w, 32)) / (right - left),
       Math.max(1, h - 2 * viewPadding(h, 32)) / map.height,
     )
     const next = initial ? Math.max(0.8, fullScale) : fullScale
@@ -88,7 +96,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const target =
       initial && fullScale < 0.8
         ? center(map.boxes.get(visible.value[0]!.node.id)!)
-        : { x: map.left + map.width / 2, y: map.top + map.height / 2 }
+        : { x: (left + right) / 2, y: map.top + map.height / 2 }
     x.value = el.clientWidth / 2 - target.x * scale.value
     y.value = (bottom + inset) / 2 - target.y * scale.value
   }
@@ -151,6 +159,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const { clientWidth, clientHeight } = viewport.value
     const nextInset = tools.value?.offsetHeight ?? 0
     const nextBottom = clientHeight - (controls.value?.offsetHeight ?? 0)
+    // A hidden viewport could not recover its position during the last resize.
+    const wasHidden = !width || bottom <= inset
     const narrowed = clientWidth < width || nextInset > inset || nextBottom < bottom
     if (width !== clientWidth || bottom !== nextBottom || !tools.value) shrink = undefined
     inset = nextInset
@@ -181,11 +191,11 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
       // Closing a panel can raise the readability threshold without hiding
-      // any content. Only recover a partial view after a shrink or reflow.
+      // any content. Keep that partial view unless the old area was unusable.
       const current = targetBox(active.value)!
       if (
         (wasVisible && !contains(current)) ||
-        (!hasReadableTopic() && (narrowed || layoutChanged(previous, layout.boxes)))
+        (!hasReadableTopic() && (wasHidden || narrowed || layoutChanged(previous, layout.boxes)))
       )
         reveal(active.value, false)
     }

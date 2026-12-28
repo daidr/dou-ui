@@ -536,15 +536,42 @@ describe('DouMindMap', () => {
     await resize(96)
     expect(bounds(root).left).toBeCloseTo(8)
   })
-  it('keeps a zoomed topic visible after the viewport shrinks', async () => {
-    const resize = sizedViewport(1000)
-    const wrapper = setup({ collapsedKeys: ['root'] })
-    await wrapper.get('[aria-label="放大"]').trigger('click')
-    const root = wrapper.get<HTMLElement>('[data-id=root]').element
-    expect(bounds(root).left).toBeGreaterThan(375)
-    await resize(375)
-    expectVisible(root)
-    expect(bounds(root).scale).toBe(1.25)
+  it.each(['directly', 'via zero width'])(
+    'keeps a zoomed topic visible after shrinking %s',
+    async (path) => {
+      const resize = sizedViewport(1000)
+      const wrapper = setup({ collapsedKeys: ['root'] })
+      await wrapper.get('[aria-label="放大"]').trigger('click')
+      const root = wrapper.get<HTMLElement>('[data-id=root]').element
+      expect(bounds(root).left).toBeGreaterThan(375)
+      if (path === 'via zero width') await resize(0)
+      await resize(375)
+      expectVisible(root)
+      expect(bounds(root).scale).toBe(1.25)
+    },
+  )
+  it('fits the expanded bounds of a collapsed root and both outer branch toggles', async () => {
+    const resize = sizedViewport(124)
+    const wrapper = setup({
+      data: { ...data, children: data.children.slice(0, 2) },
+      collapsedKeys: ['root'],
+    })
+    const fit = wrapper.get('[aria-label="适应窗口"]')
+    function edges(id: string) {
+      const node = wrapper.get<HTMLElement>(`[data-id="${id}"]`).element
+      const { left, scale } = bounds(node)
+      const icon = node.querySelector<HTMLElement>('.dou-mind-map__toggle')!
+      const start = left + icon.offsetLeft * scale
+      return { left: start, right: start + icon.offsetWidth * scale }
+    }
+    await fit.trigger('click')
+    expect(edges('root').right).toBeCloseTo(124 - 124 / 12)
+    expect(bounds(wrapper.get<HTMLElement>('[data-id=root]').element).left).toBeCloseTo(124 / 12)
+    await resize(300)
+    await wrapper.setProps({ collapsedKeys: ['a', 'b'] })
+    await fit.trigger('click')
+    expect(edges('b').left).toBeCloseTo(25)
+    expect(edges('a').right).toBeCloseTo(275)
   })
   it('recovers a panned view when a controlled collapse hides every on-screen topic', async () => {
     sizedViewport()

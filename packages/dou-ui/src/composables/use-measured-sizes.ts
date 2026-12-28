@@ -105,6 +105,10 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     typeof ResizeObserver === 'undefined'
       ? undefined
       : new ResizeObserver((entries) => {
+          // A hidden panel reports zero for every item. Keep the last layout
+          // until the scroller has a box again; a visible zero-height row is valid.
+          const container = options.onMeasure && options.container()
+          if (container && !container.clientHeight && !container.getClientRects().length) return
           const items: { key: K; index: number }[] = []
           for (const entry of entries) {
             const item = tracked.get(entry.target)
@@ -164,5 +168,5 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
   onBeforeUnmount(() => observer?.disconnect())
 
-  return { offsets, sizeOf, track, prune }
+  return { offsets, sizeOf, track, prune, isMeasured: (key: K) => known.has(key) }
 }

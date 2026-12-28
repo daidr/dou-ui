@@ -127,7 +127,24 @@ function onScroll(event: Event) {
   const top = logicalTopOf(el)
   scrollTop.value = top
   // An echo of our own scroll must not discard the exact subpixel anchor.
-  if (anchor?.top !== top) remember(el, top)
+  if (anchor?.top !== top) {
+    const previous = anchor
+    remember(el, top)
+    // On the way up, the leading item may still be an estimate. Hold the
+    // previously visible row until that estimate is replaced by a real size.
+    if (
+      previous &&
+      anchor &&
+      top < previous.top &&
+      previous.index > anchor.index &&
+      previous.index < props.items.length &&
+      previous.start + previous.origin < top + viewport.value &&
+      anchor.start + anchor.origin < top &&
+      !measuredSizes.isMeasured(anchor.key)
+    ) {
+      remember(el, top, top, previous.index)
+    }
+  }
   emit('scroll', event)
   const atEnd = top + el.clientHeight >= el.scrollHeight + pending - props.endThreshold
   if (atEnd && !reachedEnd && props.items.length) emit('endReached')
@@ -150,8 +167,15 @@ watch(
 // With measured items, items added or removed above the view keep the
 // first visible item where it was, e.g. earlier messages loaded on top,
 // also when the view is at the very top.
-let anchor:
-  { key: VirtualListKey; index: number; offset: number; top: number; origin: number } | undefined
+interface ScrollAnchor {
+  key: VirtualListKey
+  index: number
+  start: number
+  offset: number
+  top: number
+  origin: number
+}
+let anchor: ScrollAnchor | undefined
 
 function itemOrigin(el: HTMLElement) {
   const spacer = el.firstElementChild
@@ -165,12 +189,14 @@ function remember(el: HTMLElement, top = logicalTopOf(el), target = top, heldInd
   if (!measured.value || !props.items.length) return (anchor = undefined)
   const origin = itemOrigin(el)
   const index = heldIndex ?? offsets.value.find(target - origin)
+  const start = offsets.value.start(index)
   anchor = {
     key: keyOf(props.items[index]!, index),
     index,
     top,
     origin,
-    offset: offsets.value.start(index) - target,
+    start,
+    offset: start - target,
   }
 }
 
@@ -187,20 +213,22 @@ function restoreTarget(el: HTMLElement, top: number, target: number, heldIndex?:
 function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
   if (!measured.value || !props.items.length) return
   const top = logicalTopOf(el)
-  const origin = itemOrigin(el)
-  // Hold the first visible item, not its bottom. If the reader moved before
-  // the scroll event arrived, find the new anchor in the pre-resize layout.
+  // Validate against the old layout, including the old margin when a gap
+  // changes. A changed estimate can move a row without changing its key.
   const held =
     anchor?.top === top &&
-    anchor.origin === origin &&
     anchor.index < props.items.length &&
+    anchor.start === previous.start(anchor.index) &&
     keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
       ? anchor
       : undefined
-  const index = held?.index ?? previous.find(top - origin)
+  const index = held?.index ?? previous.find(top - (anchor?.origin ?? itemOrigin(el)))
   const offset = held?.offset ?? previous.start(index) - top
-  // Even with zero shift, a collapse may have exposed a different first item.
-  restoreTarget(el, top, offsets.value.start(index) - offset)
+  // A message held at the top through a prepend can have a small positive
+  // gap before it. Keep it through delayed resizes, not just the first one.
+  // Otherwise reselect after a collapse or an initial estimate correction.
+  const inTopGap = held && offset <= 0 && offset + held.origin > 0
+  restoreTarget(el, top, offsets.value.start(index) - offset, inTopGap ? index : undefined)
 }
 
 function syncScroll(el: HTMLElement) {
@@ -240,8 +268,7 @@ watch(
       remember(el)
       return
     }
-    // Keep the original message through the first measurement of prepended
-    // history, even when a few pixels of the previous gap are still visible.
+    // Keep the original message when inserting history above the view.
     restoreTarget(el, logicalTopOf(el), target.top, target.index)
   },
   { flush: 'post' },
@@ -254,7 +281,9 @@ onMounted(() => {
   viewportSize.value = el.clientHeight
   remember(el)
   if (typeof ResizeObserver === 'undefined') return
-  observer.value = new ResizeObserver(() => (viewportSize.value = el.clientHeight))
+  observer.value = new ResizeObserver(() => {
+    if (el.clientHeight || el.getClientRects().length) viewportSize.value = el.clientHeight
+  })
   observer.value.observe(el)
 })
 onBeforeUnmount(() => {

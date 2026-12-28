@@ -614,6 +614,36 @@ describe('DouChatList', () => {
     },
   )
 
+  it('keeps the original message through delayed history growth until the reader scrolls', async () => {
+    const { wrapper, el, items, ro, scroll } = measuredChat(4)
+    await wrapper.setProps({ items: [...makeVirtualMsgs(-1, 1), ...items] })
+    const history = wrapper.get('[data-index="0"]').element
+    const resize = (height: number) =>
+      ro.fire(new Map([[history, height]]), (target) => target === history)
+    resize(100)
+    expect(el.scrollTop).toBe(100)
+    await nextTick()
+    resize(400) // An image finished loading in the prepended message.
+    expect(el.scrollTop).toBe(400)
+    await scroll(350)
+    resize(460)
+    expect(el.scrollTop).toBe(350)
+    wrapper.unmount()
+  })
+
+  it('uses the previous margin when the message gap and spacer margin change together', async () => {
+    const { wrapper, el, spacer, ro, scroll } = measuredChat(4)
+    const first = wrapper.get('[data-index="0"]').element as HTMLElement
+    first.style.paddingTop = '24px'
+    ro.fire(new Map([[first, 100]]), (target) => target === first)
+    await scroll(90)
+    first.style.paddingTop = '48px'
+    spacer.style.marginTop = '-20px'
+    ro.fire(new Map([[first, 124]]), (target) => target === first)
+    expect(el.scrollTop).toBe(90)
+    wrapper.unmount()
+  })
+
   it('anchors the next visible message after a collapse without a scroll event', async () => {
     const { wrapper, el, items, resize, scroll } = measuredChat()
     resize(200)

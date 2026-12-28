@@ -354,7 +354,9 @@ defineExpose<MindMapExpose>(api)
                 <ZoomOutIcon />
               </DouButton>
             </DouTooltip>
-            <span class="dou-mind-map__percent">{{ Math.round(scale * 100) }}%</span>
+            <span class="dou-mind-map__percent">
+              <span>{{ Math.round(scale * 100) }}%</span>
+            </span>
             <DouTooltip :content="messages.zoomIn">
               <DouButton
                 variant="ghost"

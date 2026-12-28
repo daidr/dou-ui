@@ -128,7 +128,6 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const nextInset = tools.value?.offsetHeight ?? 0
     const nextBottom = clientHeight - (controls.value?.offsetHeight ?? 0)
     if (width !== clientWidth || bottom !== nextBottom || !tools.value) shrink = undefined
-    const resized = width !== clientWidth || bottom !== nextBottom || inset !== nextInset
     inset = nextInset
     width = clientWidth
     bottom = nextBottom
@@ -156,9 +155,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       // Pin the operated topic, not the root or the bounds of its subtree.
       x.value += (center(before).x - center(after).x) * scale.value
       y.value += (center(before).y - center(after).y) * scale.value
-      const changedSize = before.width !== after.width || before.height !== after.height
-      if ((wasVisible && (resized || changedSize)) || !hasReadableTopic())
-        reveal(active.value, false)
+      // Closing a panel adds space. Don't reapply navigation margins to a
+      // still-visible topic that the user deliberately panned to an edge.
+      const current = targetBox(active.value)!
+      if ((wasVisible && !contains(current)) || !hasReadableTopic()) reveal(active.value, false)
     }
   }
 
@@ -192,15 +192,17 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const z = scale.value
     mode = 'manual'
     if ((!readable || z >= 0.85) && contains(box, 8)) return true
+    // Leave room for the focus ring without spending a short canvas on padding.
+    const padX = Math.min(20, w / 12)
+    const padY = Math.min(20, h / 12)
     scale.value = Math.min(
       readable ? Math.max(1, z) : z,
-      Math.max(1, w - 40) / box.width,
-      Math.max(1, h - 40) / box.height,
+      (w - 2 * padX) / box.width,
+      (h - 2 * padY) / box.height,
     )
     // Center the result only as far as the drawing allows. At an outer
     // leaf keep the parent branches in view instead of half a blank page.
-    function offset(size: number, edge: number, span: number, target: number) {
-      const padding = Math.min(20, size / 4)
+    function offset(size: number, edge: number, span: number, target: number, padding: number) {
       const space = size - span * scale.value
       const ideal = size / 2 - (target - edge) * scale.value
       const shift =
@@ -209,8 +211,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     }
     const left = Math.min(map.left, box.x)
     const right = Math.max(map.left + map.width, box.x + box.width)
-    x.value = offset(w, left, right - left, center(box).x)
-    y.value = inset + offset(h, map.top, map.height, center(box).y)
+    x.value = offset(w, left, right - left, center(box).x, padX)
+    y.value = inset + offset(h, map.top, map.height, center(box).y, padY)
     return true
   }
 

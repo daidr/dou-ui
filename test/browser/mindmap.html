@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>思维导图工具栏与定位</title>
+  <style>
+    #wrap {
+      width: 206px;
+      height: 180px;
+      --dou-font-family: monospace;
+      --dou-font-size-sm: 28px;
+      --dou-font-line-height: 1;
+    }
+    #short {
+      width: 375px;
+      height: 168px;
+    }
+    #pan {
+      width: 375px;
+      height: 300px;
+    }
+  </style>
+  <body data-dou-theme="light">
+    <div id="app"></div>
+    <script type="module">
+      import { createApp, h } from 'vue'
+      import 'dou-ui/style.css'
+      import { DouMindMap } from '../../packages/mindmap/src'
+      import '../../packages/mindmap/src/style.css'
+
+      createApp({
+        render: () =>
+          ['wrap', 'short', 'pan'].map((id) =>
+            h(DouMindMap, { id, data: { id: 'root', label: id === 'wrap' ? 'R' : '项目计划' } }),
+          ),
+      }).mount('#app')
+    </script>
+  </body>
+</html>

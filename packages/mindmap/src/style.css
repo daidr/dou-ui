@@ -78,8 +78,18 @@
     box-shadow: var(--dou-shadow-sm);
   }
   .dou-mind-map__percent {
+    display: grid;
     min-width: 48px;
     text-align: center;
+    /* Reserve three digits in the actual font so fitting cannot wrap the controls. */
+    &::before,
+    & > span {
+      grid-area: 1 / 1;
+    }
+    &::before {
+      content: '100%';
+      visibility: hidden;
+    }
   }
   .dou-mind-map__controls button {
     --dou-button-height: 28px;

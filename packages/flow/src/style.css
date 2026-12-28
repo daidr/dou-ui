@@ -1,3 +1,5 @@
+@import '../../dou-ui/src/utils/canvas.css';
+
 /*
  * Flow editor
  *
@@ -1149,14 +1151,7 @@
 
   .dou-flow-controls {
     position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--dou-color-border);
-    border-radius: calc(var(--dou-radius-control) + 2px);
-    background-color: var(--dou-color-bg-surface);
-    box-shadow: var(--dou-shadow-sm);
+    max-width: calc(100% - 24px);
 
     &.is-top-left {
       top: 12px;
@@ -1174,53 +1169,6 @@
       right: 12px;
       bottom: 12px;
     }
-  }
-
-  .dou-flow-controls__button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    min-width: 28px;
-    height: 28px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: var(--dou-radius-control);
-    background: none;
-    color: var(--dou-color-text-secondary);
-    font: inherit;
-    font-size: var(--dou-font-size-sm);
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing);
-
-    & svg {
-      width: 16px;
-      height: 16px;
-    }
-    &:hover:not(:disabled) {
-      background-color: var(--dou-color-bg-muted);
-      color: var(--dou-color-text);
-    }
-    &:focus-visible {
-      outline: 2px solid var(--dou-color-focus);
-      outline-offset: 0;
-    }
-    &:disabled {
-      color: var(--dou-color-text-disabled);
-      cursor: default;
-    }
-  }
-
-  .dou-flow-controls__zoom {
-    min-width: 48px;
-  }
-
-  .dou-flow-controls__divider {
-    width: 1px;
-    height: 16px;
-    margin: 0 2px;
-    background-color: var(--dou-color-border);
   }
 
   .dou-flow-controls__button.is-active {
@@ -2175,48 +2123,8 @@
     position: absolute;
     top: 12px;
     left: 50%;
-    display: flex;
-    width: max-content;
     max-width: calc(100% - 24px);
-    padding: 2px;
-    box-sizing: border-box;
-    border: 1px solid var(--dou-color-border);
-    border-radius: calc(var(--dou-radius-control) + 2px);
-    background-color: var(--dou-color-bg-surface);
-    box-shadow: var(--dou-shadow-sm);
     translate: -50% 0;
-  }
-
-  /* narrow editors scroll the one row sideways, faded where there is more */
-  .dou-whiteboard-toolbar__scroll {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-    overflow-x: auto;
-    border-radius: var(--dou-radius-control);
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    touch-action: pan-x;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-    &.has-more-start {
-      mask-image: linear-gradient(to right, transparent, #000 32px);
-    }
-    &.has-more-end {
-      mask-image: linear-gradient(to left, transparent, #000 32px);
-    }
-    &.has-more-start.has-more-end {
-      mask-image: linear-gradient(
-        to right,
-        transparent,
-        #000 32px,
-        #000 calc(100% - 32px),
-        transparent
-      );
-    }
   }
 
   .dou-whiteboard-toolbar__button {
@@ -2265,13 +2173,5 @@
       outline: 2px solid var(--dou-color-focus);
       outline-offset: 0;
     }
-  }
-
-  .dou-whiteboard-toolbar__divider {
-    flex: none;
-    width: 1px;
-    height: 16px;
-    margin: 0 2px;
-    background-color: var(--dou-color-border);
   }
 }

@@ -1,3 +1,5 @@
+@import '../../dou-ui/src/utils/canvas.css';
+
 @layer dou.components {
   .dou-mind-map {
     --dou-mind-map-bg: var(--dou-color-bg-surface, #fff);
@@ -50,16 +52,6 @@
     justify-content: flex-end;
     container-type: inline-size;
   }
-  /* Search topic titles in the panel's text font, not the editor's code font. */
-  .dou-mind-map__find input {
-    font-family: inherit;
-  }
-  .dou-mind-map__divider {
-    width: 1px;
-    height: 16px;
-    margin: 0 2px;
-    background-color: var(--dou-color-border);
-  }
   .dou-mind-map__controls button[aria-expanded='true'] {
     color: var(--dou-color-text);
     background-color: var(--dou-color-bg-muted);
@@ -68,76 +60,6 @@
   .dou-mind-map__footer {
     inset: auto 0 0;
     padding: 0 12px 12px;
-  }
-  .dou-mind-map__controls {
-    box-sizing: border-box;
-    min-width: 0;
-    border: 1px solid var(--dou-color-border);
-    border-radius: calc(var(--dou-radius-control) + 2px);
-    background-color: var(--dou-color-bg-surface);
-    box-shadow: var(--dou-shadow-sm);
-  }
-  .dou-mind-map__scroll {
-    position: relative;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    touch-action: pan-x;
-    scrollbar-width: none;
-    border-radius: var(--dou-radius-control);
-    &::-webkit-scrollbar {
-      display: none;
-    }
-    &.has-more-left {
-      --fade-left: 32px;
-    }
-    &.has-more-right {
-      --fade-right: 32px;
-    }
-    &:is(.has-more-left, .has-more-right) {
-      mask-image: linear-gradient(
-        to right,
-        transparent,
-        #000 var(--fade-left, 0px),
-        #000 calc(100% - var(--fade-right, 0px)),
-        transparent
-      );
-    }
-  }
-  .dou-mind-map__row {
-    display: flex;
-    align-items: center;
-    width: max-content;
-    gap: 2px;
-    padding: 2px;
-  }
-  .dou-mind-map__percent {
-    display: grid;
-    min-width: 48px;
-    text-align: center;
-    /* Keep the other buttons in place when the percentage changes. */
-    &::before,
-    & > span {
-      grid-area: 1 / 1;
-    }
-    &::before {
-      content: '100%';
-      visibility: hidden;
-    }
-  }
-  .dou-mind-map__controls button {
-    --dou-button-height: 28px;
-    --dou-button-fg: var(--dou-color-text-secondary);
-    --dou-button-bg-hover: var(--dou-color-bg-muted);
-    &:focus-visible {
-      outline-offset: 0;
-    }
-  }
-  .dou-mind-map__controls button:hover {
-    color: var(--dou-color-text);
-  }
-  .dou-mind-map__controls svg {
-    width: 16px;
-    height: 16px;
   }
   .dou-mind-map__viewport {
     position: relative;

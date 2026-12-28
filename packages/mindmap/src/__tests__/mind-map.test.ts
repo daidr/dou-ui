@@ -123,6 +123,31 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
+  it('disables zoom at both limits and resets to 100% around the viewport center', async () => {
+    sizedViewport()
+    const wrapper = setup({ data: { id: 'root', label: '项目' } })
+    const root = wrapper.get<HTMLElement>('[data-id=root]').element
+    const reset = wrapper.get('.dou-mind-map__percent')
+    const minus = wrapper.get<HTMLButtonElement>('[aria-label="缩小"]')
+    const plus = wrapper.get<HTMLButtonElement>('[aria-label="放大"]')
+    await nextTick()
+    const initial = bounds(root)
+    for (const [button, limit] of [
+      [plus, 3],
+      [minus, 0.1],
+    ] as const) {
+      for (let i = 0; i < 12; i++) await button.trigger('click')
+      expect(button.element.disabled).toBe(true)
+      expect(bounds(root).scale).toBe(limit)
+      expect(reset.attributes('aria-label')).toContain('缩放 ' + limit * 100 + '%')
+      await reset.trigger('click')
+      expect(button.element.disabled).toBe(false)
+      expect(bounds(root).scale).toBe(1)
+      expect(bounds(root).left).toBeCloseTo(initial.left)
+      expect(bounds(root).top).toBeCloseTo(initial.top)
+    }
+  })
+
   it.each(['wrap', 'empty'])(
     'stabilizes fitting when the scale causes a toolbar to %s',
     async (mode) => {

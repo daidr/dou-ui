@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { scrollPositionOf } from 'dou-ui'
-import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { scrollPositionOf } from './scroll'
 
-defineProps<{ label: string }>()
+const props = defineProps<{ label: string; activeTool?: string }>()
 
 const strip = useTemplateRef<HTMLElement>('strip')
 const row = useTemplateRef<HTMLElement>('row')
@@ -21,12 +21,11 @@ function updateEdges() {
   moreRight.value = range - left > 1
 }
 
-function revealFocus() {
+function reveal(selector: string) {
   const el = strip.value
-  // Moving a pointer-focused button before pointerup can cancel the click.
-  const button = el?.querySelector<HTMLButtonElement>('button:focus-visible')
+  const button = el?.querySelector<HTMLButtonElement>(selector)
   if (el && button && el.scrollWidth > el.clientWidth) {
-    // Stay clear of the fades without scrolling the document or the map.
+    // Stay clear of the fades without scrolling the document or the canvas.
     const margin = Math.min(32, Math.max(0, (el.clientWidth - button.offsetWidth) / 2))
     const start = button.offsetLeft - margin
     const end = button.offsetLeft + button.offsetWidth + margin - el.clientWidth
@@ -35,6 +34,15 @@ function revealFocus() {
   }
   updateEdges()
 }
+
+// Moving a pointer-focused button before pointerup can cancel the click.
+const revealFocus = () => reveal('button:focus-visible')
+// A whiteboard shortcut can change the selected tool while focus stays on the canvas.
+watch(
+  () => props.activeTool,
+  () => reveal('button[aria-pressed="true"]'),
+  { flush: 'post' },
+)
 
 onMounted(() => {
   revealFocus()
@@ -47,15 +55,15 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div class="dou-mind-map__controls" role="toolbar" :aria-label="label">
+  <div class="dou-canvas-toolbar" role="toolbar" :aria-label="label">
     <div
       ref="strip"
-      class="dou-mind-map__scroll"
+      class="dou-canvas-toolbar__scroll"
       :class="{ 'has-more-left': moreLeft, 'has-more-right': moreRight }"
       @scroll.passive="updateEdges"
       @focusin="revealFocus"
     >
-      <div ref="row" class="dou-mind-map__row"><slot /></div>
+      <div ref="row" class="dou-canvas-toolbar__row"><slot /></div>
     </div>
   </div>
 </template>

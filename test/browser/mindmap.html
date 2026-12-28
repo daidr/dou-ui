@@ -28,11 +28,33 @@
       import { DouMindMap } from '../../packages/mindmap/src'
       import '../../packages/mindmap/src/style.css'
 
+      import { DouFlowControls, DouFlowEditor, flowKit } from '../../packages/flow/src'
+      import { whiteboardKit } from '../../packages/flow/src/whiteboard'
+      import '../../packages/flow/src/style.css'
+
+      const editors = ['flow', 'board'].map((id) => {
+        const board = id === 'board'
+        const extensions = board ? [flowKit(), whiteboardKit()] : [flowKit()]
+        return h(
+          DouFlowEditor,
+          {
+            id,
+            style: { width: '124px', height: '200px' },
+            extensions,
+            readonly: !board,
+            modelValue: { version: 1, nodes: [], edges: [] },
+          },
+          () => h(DouFlowControls),
+        )
+      })
+
       createApp({
         render: () =>
-          ['wrap', 'short', 'pan'].map((id) =>
-            h(DouMindMap, { id, data: { id: 'root', label: id === 'wrap' ? 'R' : '项目计划' } }),
-          ),
+          ['wrap', 'short', 'pan']
+            .map((id) =>
+              h(DouMindMap, { id, data: { id: 'root', label: id === 'wrap' ? 'R' : '项目计划' } }),
+            )
+            .concat(editors),
       }).mount('#app')
     </script>
   </body>

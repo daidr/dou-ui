@@ -7,6 +7,8 @@ export interface MindMapMessages {
   next: string
   zoomIn: string
   zoomOut: string
+  zoomLevel: string
+  zoomReset: string
   fit: string
   expand: string
   collapse: string

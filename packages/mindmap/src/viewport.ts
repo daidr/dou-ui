@@ -10,6 +10,9 @@ import {
 } from 'vue'
 import { arrange, type Box, type Topic } from './layout'
 
+export const minZoom = 0.1
+export const maxZoom = 3
+
 function center(box: Box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
@@ -279,9 +282,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     return true
   }
 
-  function zoom(factor: number, px = width / 2, py = (bottom + inset) / 2) {
+  function zoomTo(target: number, px = width / 2, py = (bottom + inset) / 2) {
     if (!viewport.value) return
-    const z = Math.max(Math.min(0.1, scale.value), Math.min(3, scale.value * factor))
+    const z = Math.max(Math.min(minZoom, scale.value), Math.min(maxZoom, target))
     x.value = px - ((px - x.value) * z) / scale.value
     y.value = py - ((py - y.value) * z) / scale.value
     scale.value = z
@@ -291,7 +294,11 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (!(event.ctrlKey || event.metaKey)) return
     event.preventDefault()
     const rect = viewport.value!.getBoundingClientRect()
-    zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX - rect.left, event.clientY - rect.top)
+    zoomTo(
+      scale.value * (event.deltaY < 0 ? 1.15 : 1 / 1.15),
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+    )
   }
   const drag = shallowRef<{ id: number; x: number; y: number }>()
   function start(event: PointerEvent) {
@@ -321,7 +328,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     fitView,
     isTitleInView,
     reveal,
-    zoom,
+    zoomTo,
     wheel,
     drag,
     start,

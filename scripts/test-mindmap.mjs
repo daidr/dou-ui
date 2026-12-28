@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
+const rowCount = (bar) =>
+  bar.locator('button').evaluateAll((nodes) => new Set(nodes.map((el) => el.offsetTop)).size)
+
 const root = fileURLToPath(new URL('../', import.meta.url))
 const server = await createServer({
   configFile: `${root}playground/vite.config.ts`,
@@ -27,31 +30,46 @@ try {
   })
   assert.deepEqual(frames, Array(8).fill(frames[0]), 'toolbar height and percentage must settle')
   const narrow = page.locator('#wrap')
-  const buttons = narrow.locator('.dou-mind-map__controls button')
-  const rowCount = () =>
-    buttons.evaluateAll((nodes) => new Set(nodes.map((el) => el.offsetTop)).size)
-  assert.equal(await rowCount(), 1, 'large text must not wrap the toolbar')
-  const strip = narrow.locator('.dou-mind-map__scroll')
+  const toolbar = narrow.getByRole('toolbar')
+  assert.equal(await rowCount(toolbar), 1, 'large text must not wrap the toolbar')
+  const strip = toolbar.locator('.dou-canvas-toolbar__scroll')
   await narrow.evaluate((el) => (el.style.width = '124px'))
-  await narrow.locator('.has-more-right').waitFor()
-  assert.equal(await rowCount(), 1)
-  const first = buttons.first()
-  const last = buttons.last()
-  await first.focus()
-  for (const key of ['Tab', 'Shift+Tab']) {
-    for (let i = 0; i < 3; i++) {
-      await page.keyboard.press(key)
-      const focused = narrow.locator('button:focus')
-      const box = await focused.boundingBox()
-      const view = await strip.boundingBox()
-      assert.ok(box.x >= view.x && box.x + box.width <= view.x + view.width)
+  const bars = [
+    toolbar,
+    page.locator('#flow .dou-flow-controls'),
+    page.locator('#board .dou-flow-controls'),
+    page.locator('#board .dou-whiteboard-toolbar'),
+  ]
+  for (const bar of bars) {
+    await bar.locator('.has-more-right').waitFor()
+    assert.equal(await rowCount(bar), 1)
+    const view = await bar.locator('.dou-canvas-toolbar__scroll').boundingBox()
+    assert.ok(view.width <= 100, 'toolbar stays inside the canvas margins')
+    const buttons = bar.locator('button:enabled')
+    const count = await buttons.count()
+    await buttons.first().focus()
+    for (const key of ['Tab', 'Shift+Tab']) {
+      const forward = key === 'Tab'
+      for (let i = 1; i < count; i++) {
+        await page.keyboard.press(key)
+        const focused = buttons.nth(forward ? i : count - 1 - i)
+        assert.ok(await focused.evaluate((el) => el === document.activeElement))
+        const box = await focused.boundingBox()
+        assert.ok(box.x >= view.x && box.x + box.width <= view.x + view.width)
+      }
+      if (forward) await bar.locator('.has-more-left:not(.has-more-right)').waitFor()
     }
-    const end = key === 'Tab'
-    assert.ok(await (end ? last : first).evaluate((el) => el === document.activeElement))
-    await narrow
-      .locator(end ? '.has-more-left:not(.has-more-right)' : '.has-more-right:not(.has-more-left)')
-      .waitFor()
   }
+  // A tool shortcut scrolls the whiteboard row even when focus stays on the canvas.
+  const board = page.locator('#board')
+  await board.focus()
+  await page.keyboard.press('x')
+  const selected = board.getByRole('button', { name: '橡皮', pressed: true })
+  const tool = await selected.boundingBox()
+  const bar = await board.locator('.dou-whiteboard-toolbar').boundingBox()
+  assert.ok(tool.x >= bar.x && tool.x + tool.width <= bar.x + bar.width)
+  assert.ok(await board.evaluate((el) => el === document.activeElement))
+  await narrow.scrollIntoViewIfNeeded()
   // A mouse click near a faded edge must not move the button before pointerup.
   const zoom = narrow.getByRole('button', { name: '放大' })
   await strip.evaluate(
@@ -62,6 +80,8 @@ try {
   const original = await percent.textContent()
   await page.mouse.click(button.x + 5, button.y + button.height / 2)
   assert.notEqual(await percent.textContent(), original, 'edge button should handle the click')
+  await percent.press('Enter')
+  assert.equal(await percent.textContent(), '100%')
   await narrow.evaluate((el) => (el.style.width = '375px'))
   await narrow.locator('.has-more-left, .has-more-right').waitFor({ state: 'detached' })
   assert.equal(
@@ -69,6 +89,21 @@ try {
     await strip.evaluate((el) => el.clientWidth),
   )
 
+  for (const id of ['flow', 'board']) {
+    const editor = page.locator('#' + id)
+    await editor.evaluate((el) => (el.style.width = '375px'))
+    await editor.focus()
+    await page.keyboard.press('ControlOrMeta+f')
+    const input = editor.getByRole('textbox').first()
+    await input.fill('项目')
+    assert.equal(
+      await input.evaluate((el) => getComputedStyle(el).fontFamily),
+      await editor.evaluate((el) => getComputedStyle(el).fontFamily),
+    )
+    await input.press('Escape')
+    await editor.getByRole('search').waitFor({ state: 'hidden' })
+    assert.ok(await editor.evaluate((el) => el === document.activeElement))
+  }
   for (const id of ['pan', 'short']) {
     const map = page.locator(`#${id}`)
     await map.getByRole('button', { name: '搜索主题' }).click()
@@ -135,7 +170,7 @@ try {
   )
   assert.deepEqual(await topic.boundingBox(), panned, 'closing search preserves partial titles')
   process.stdout.write(
-    'PASS Mind map toolbar scrolling, search clearance, fitting and pan position\n',
+    'PASS Canvas toolbar scrolling, mind map zoom, search clearance, fitting and pan position\n',
   )
 } finally {
   await browser?.close()

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { DouButton, DouConfigProvider, DouFindReplace, DouTooltip, useLocale } from 'dou-ui'
+import { DouConfigProvider, DouFindReplace, DouTooltip, ToolbarScroll, useLocale } from 'dou-ui'
 import { FocusIcon, MinusIcon, PlusIcon, SearchIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
-import ToolbarScroll from './toolbar-scroll.vue'
-import { useViewport } from './viewport'
+import { maxZoom, minZoom, useViewport } from './viewport'
 import type { MindMapProps, MindMapEmits, MindMapExpose, MindMapSlots } from './types'
 
 defineOptions({ name: 'DouMindMap' })
@@ -27,6 +26,8 @@ const messages = computed(() => ({
         next: '下一個結果',
         zoomIn: '放大',
         zoomOut: '縮小',
+        zoomLevel: '縮放 {value}%，點擊恢復 100%',
+        zoomReset: '恢復 100%',
         fit: '適應視窗',
         expand: '展開',
         collapse: '摺疊',
@@ -39,6 +40,8 @@ const messages = computed(() => ({
           next: '下一个结果',
           zoomIn: '放大',
           zoomOut: '缩小',
+          zoomLevel: '缩放 {value}%，点击恢复 100%',
+          zoomReset: '恢复 100%',
           fit: '适应窗口',
           expand: '展开',
           collapse: '折叠',
@@ -50,6 +53,8 @@ const messages = computed(() => ({
           next: 'Next result',
           zoomIn: 'Zoom in',
           zoomOut: 'Zoom out',
+          zoomLevel: 'Zoom {value}%, click to reset to 100%',
+          zoomReset: 'Reset to 100%',
           fit: 'Fit to view',
           expand: 'Expand',
           collapse: 'Collapse',
@@ -82,7 +87,7 @@ const {
   fitView,
   isTitleInView,
   reveal,
-  zoom,
+  zoomTo,
   wheel,
   drag,
   start,
@@ -90,6 +95,7 @@ const {
   pin,
   reset,
 } = useViewport(visible, active)
+const percent = computed(() => Math.round(scale.value * 100))
 let restore: { id: string; focus: boolean; readable: boolean } | undefined
 watch(() => props.data.id, reset)
 watch(
@@ -312,8 +318,8 @@ const api: MindMapExpose = {
   },
   nextResult: () => step(1),
   previousResult: () => step(-1),
-  zoomIn: () => zoom(1.25),
-  zoomOut: () => zoom(0.8),
+  zoomIn: () => zoomTo(scale.value * 1.25),
+  zoomOut: () => zoomTo(scale.value * 0.8),
   fitView,
   focusNode,
 }
@@ -329,7 +335,7 @@ defineExpose<MindMapExpose>(api)
       <div
         v-if="showSearch && searchOpen"
         ref="tools"
-        class="dou-mind-map__tools dou-mind-map__find"
+        class="dou-mind-map__tools dou-mind-map__find dou-canvas-find"
       >
         <DouConfigProvider :locale="panelLocale">
           <DouFindReplace
@@ -346,49 +352,63 @@ defineExpose<MindMapExpose>(api)
         </DouConfigProvider>
       </div>
       <div ref="controls" class="dou-mind-map__footer">
-        <ToolbarScroll :label="messages.controls">
+        <ToolbarScroll class="dou-mind-map__controls" :label="messages.controls">
           <template v-if="showZoom">
             <DouTooltip :content="messages.zoomOut">
-              <DouButton
-                variant="ghost"
-                size="sm"
+              <button
+                type="button"
+                class="dou-canvas-control"
+                :disabled="scale <= minZoom"
                 :aria-label="messages.zoomOut"
                 @click="api.zoomOut"
               >
                 <ZoomOutIcon />
-              </DouButton>
+              </button>
             </DouTooltip>
-            <span class="dou-mind-map__percent">
-              <span>{{ Math.round(scale * 100) }}%</span>
-            </span>
+            <DouTooltip :content="messages.zoomReset">
+              <button
+                type="button"
+                class="dou-canvas-control dou-canvas-control__zoom dou-mind-map__percent"
+                :aria-label="messages.zoomLevel.replace('{value}', String(percent))"
+                @click="zoomTo(1)"
+              >
+                <span>{{ percent }}%</span>
+              </button>
+            </DouTooltip>
             <DouTooltip :content="messages.zoomIn">
-              <DouButton
-                variant="ghost"
-                size="sm"
+              <button
+                type="button"
+                class="dou-canvas-control"
+                :disabled="scale >= maxZoom"
                 :aria-label="messages.zoomIn"
                 @click="api.zoomIn"
               >
                 <ZoomInIcon />
-              </DouButton>
+              </button>
             </DouTooltip>
             <DouTooltip :content="messages.fit">
-              <DouButton variant="ghost" size="sm" :aria-label="messages.fit" @click="fitView">
+              <button
+                type="button"
+                class="dou-canvas-control"
+                :aria-label="messages.fit"
+                @click="fitView"
+              >
                 <FocusIcon />
-              </DouButton>
+              </button>
             </DouTooltip>
           </template>
-          <span v-if="showZoom && showSearch" class="dou-mind-map__divider" />
+          <span v-if="showZoom && showSearch" class="dou-canvas-toolbar__divider" />
           <DouTooltip v-if="showSearch" :content="messages.search">
-            <DouButton
-              variant="ghost"
-              size="sm"
+            <button
+              type="button"
+              class="dou-canvas-control"
               :aria-label="messages.search"
               :aria-expanded="searchOpen"
               :aria-controls="searchOpen ? panelId : undefined"
               @click="toggleSearch"
             >
               <SearchIcon />
-            </DouButton>
+            </button>
           </DouTooltip>
         </ToolbarScroll>
       </div>

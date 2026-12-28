@@ -52,13 +52,13 @@ interface MindMapNode {
 
 ### MindMap Props
 
-| 属性           | 类型                                 | 默认值                 | 说明                                                                                     |
-| -------------- | ------------------------------------ | ---------------------- | ---------------------------------------------------------------------------------------- |
-| data           | `MindMapNode`                        | 必填                   | 根主题                                                                                   |
-| layout         | `'both' \| 'right'`                  | `'both'`               | 双侧或向右的单侧布局                                                                     |
-| collapsed-keys | `readonly string[]`                  | 内部管理，初始全部展开 | 传入后由调用方控制，可用 `v-model:collapsed-keys`                                        |
-| toolbar        | `boolean` \| `MindMapToolbarOptions` | `true`                 | [悬浮工具栏](./toolbar)的开关，传入对象可分别控制 `search` 和 `zoom`                     |
-| messages       | `Partial<MindMapMessages>`           | 跟随 DouUI 语言        | 覆盖 `search`、`previous`、`next`、`zoomIn`、`zoomOut`、`fit`、`expand`、`collapse` 文案 |
+| 属性           | 类型                                 | 默认值                 | 说明                                                                 |
+| -------------- | ------------------------------------ | ---------------------- | -------------------------------------------------------------------- |
+| data           | `MindMapNode`                        | 必填                   | 根主题                                                               |
+| layout         | `'both' \| 'right'`                  | `'both'`               | 双侧或向右的单侧布局                                                 |
+| collapsed-keys | `readonly string[]`                  | 内部管理，初始全部展开 | 传入后由调用方控制，可用 `v-model:collapsed-keys`                    |
+| toolbar        | `boolean` \| `MindMapToolbarOptions` | `true`                 | [悬浮工具栏](./toolbar)的开关，传入对象可分别控制 `search` 和 `zoom` |
+| messages       | `Partial<MindMapMessages>`           | 跟随 DouUI 语言        | 覆盖[工具栏、查找和折叠提示](./theme)的文案                          |
 
 ### MindMap Events
 

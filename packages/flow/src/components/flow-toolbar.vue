@@ -324,7 +324,7 @@ watch(hidden, (isHidden) => {
     :style="style"
   >
     <template v-for="(group, i) in groups" :key="i">
-      <span v-if="i > 0" class="dou-flow-controls__divider" />
+      <span v-if="i > 0" class="dou-canvas-toolbar__divider dou-flow-controls__divider" />
       <template v-for="item in group" :key="item.key">
         <DouTooltip
           v-if="item.color"
@@ -343,7 +343,7 @@ watch(hidden, (isHidden) => {
             <button
               :ref="(button) => setButton(item.key, button)"
               type="button"
-              class="dou-flow-controls__button dou-flow-toolbar__color"
+              class="dou-canvas-control dou-flow-controls__button dou-flow-toolbar__color"
               :class="[
                 `is-kind-${item.color.kind ?? 'stroke'}`,
                 {
@@ -470,7 +470,7 @@ watch(hidden, (isHidden) => {
           <button
             :ref="(button) => setButton(item.key, button)"
             type="button"
-            class="dou-flow-controls__button"
+            class="dou-canvas-control dou-flow-controls__button"
             :class="{ 'is-active': item.pressed }"
             :disabled="item.disabled"
             :aria-label="item.label"

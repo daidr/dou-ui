@@ -4857,7 +4857,7 @@ defineExpose<FlowEditorExpose>({
       <div
         v-if="findOpen"
         ref="findBox"
-        class="dou-flow-editor__find"
+        class="dou-flow-editor__find dou-canvas-find"
         :style="{ top: `${findTop}px` }"
       >
         <DouFindReplace

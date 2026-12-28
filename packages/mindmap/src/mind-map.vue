@@ -110,7 +110,7 @@ watch(
   () => props.layout,
   () => {
     reset()
-    const focused = scene.value?.contains(document.activeElement)
+    const focused = treeFocus()
     const id = active.value
     const result = matches.value[cursor.value]?.node.id === id && isTitleInView(id)
     if (focused || result) restore = { id, focus: false, readable: result }
@@ -118,7 +118,7 @@ watch(
 )
 watch(visible, (items, old) => {
   if (items.some((t) => t.node.id === active.value)) return
-  const hadFocus = scene.value?.contains(document.activeElement)
+  const hadFocus = treeFocus()
   const ids = new Set(items.map((t) => t.node.id))
   let ancestor = old.find((t) => t.node.id === active.value)?.parent
   while (ancestor && !ids.has(ancestor.node.id)) ancestor = ancestor.parent
@@ -148,10 +148,15 @@ function toggle(item: Topic) {
   pin()
   update(keys)
 }
+function treeFocus() {
+  const root = scene.value?.getRootNode() as Document | ShadowRoot | undefined
+  const focused = root?.activeElement
+  return focused && scene.value?.contains(focused) ? focused : null
+}
 function focusActive() {
   const button = scene.value?.querySelector<HTMLElement>('[tabindex="0"]')
   button?.focus({ preventScroll: true })
-  return !!button && button.ownerDocument.activeElement === button
+  return !!button && treeFocus() === button
 }
 // Switching input methods can change :focus-visible without another focus event.
 function syncFocusRing(item: Topic, event: Event) {
@@ -180,10 +185,13 @@ function keydown(e: KeyboardEvent, item: Topic, i: number) {
     if (key === 'f' && showSearch.value && !slots.toolbar) {
       if (searchOpen.value) panel.value?.focus()
       else toggleSearch()
-    } else if (key === '+' || key === '=') api.zoomIn()
-    else if (key === '-') api.zoomOut()
-    else if (key === '0') zoomTo(1)
-    else return
+    } else {
+      if (key === '+' || key === '=') api.zoomIn()
+      else if (key === '-') api.zoomOut()
+      else if (key === '0') zoomTo(1)
+      else return
+      reveal(item.node.id, false)
+    }
     e.preventDefault()
     return
   }
@@ -303,14 +311,9 @@ watch(
     if (id === undefined || !reveal(id, true)) return
     pendingSearch.value = undefined
     active.value = id
-    if (!scene.value?.contains(document.activeElement)) return
+    if (!treeFocus()) return
     await nextTick()
-    if (
-      active.value === id &&
-      pendingSearch.value === undefined &&
-      scene.value?.contains(document.activeElement)
-    )
-      focusActive()
+    if (active.value === id && pendingSearch.value === undefined && treeFocus()) focusActive()
   },
   { flush: 'post' },
 )

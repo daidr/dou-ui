@@ -24,7 +24,7 @@
     <div id="app"></div>
     <div id="sidebar" style="display: none; width: 8px"></div>
     <script type="module">
-      import { createApp, h } from 'vue'
+      import { createApp, h, ref } from 'vue'
       import 'dou-ui/style.css'
       import { DouMindMap } from '../../packages/mindmap/src'
       import '../../packages/mindmap/src/style.css'
@@ -67,13 +67,56 @@
         )
       })
 
+      const collapsedGroup = h(
+        DouFlowEditor,
+        {
+          id: 'group',
+          readonly: true,
+          style: { width: '375px', height: '220px' },
+          modelValue: {
+            version: 1,
+            nodes: [
+              {
+                id: 'g',
+                type: 'group',
+                x: 20,
+                y: 30,
+                width: 240,
+                height: 110,
+                data: { label: '审批', collapsed: true },
+              },
+              { id: 'a', parent: 'g', x: 44, y: 86, data: { label: '主管审批' } },
+            ],
+            edges: [],
+          },
+        },
+        () => h(DouFlowControls),
+      )
+      const readonly = ref(true)
+      window.setReadOnly = (value) => (readonly.value = value)
+      const extensions = [flowKit(), whiteboardKit()]
+      const boardData = {
+        version: 1,
+        nodes: [{ id: 'note', type: 'text', x: 120, y: 100, width: 88, data: { text: '项目' } }],
+        edges: [],
+      }
       createApp({
         render: () =>
           ['wrap', 'short', 'pan']
             .map((id) =>
               h(DouMindMap, { id, data: { id: 'root', label: id === 'wrap' ? 'R' : '项目计划' } }),
             )
-            .concat(editors),
+            .concat(
+              editors,
+              collapsedGroup,
+              h(DouFlowEditor, {
+                id: 'dynamic',
+                readonly: readonly.value,
+                extensions,
+                modelValue: boardData,
+                style: { width: '375px', height: '260px' },
+              }),
+            ),
       }).mount('#app')
 
       let data = { id: 'leaf', label: '返程车次' }
@@ -82,6 +125,17 @@
       window.sidebarMap = createApp(DouMindMap, { data, style: { height: '180px' } }).mount(
         '#sidebar',
       )
+      window.mountShadow = () => {
+        const shadow = document.body
+          .appendChild(document.createElement('div'))
+          .attachShadow({ mode: 'open' })
+        for (const style of document.querySelectorAll('style')) shadow.append(style.cloneNode(true))
+        const target = shadow.appendChild(document.createElement('div'))
+        target.id = 'shadowMap'
+        return createApp(DouMindMap, { data, style: { height: '220px', width: '375px' } }).mount(
+          target,
+        )
+      }
     </script>
   </body>
 </html>

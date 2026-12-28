@@ -55,6 +55,99 @@ async function swipe(page, strip) {
   await session.detach()
 }
 
+async function settle(page) {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+}
+
+async function checkGroup(page) {
+  const group = page.locator('#group')
+  assert.equal(await group.locator('[data-node-id=a]').count(), 0)
+  await group.focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.nodeId), 'g')
+  await page.keyboard.press('Tab')
+  assert.ok(
+    await group
+      .locator('.dou-flow-controls button:enabled')
+      .first()
+      .evaluate((el) => el === document.activeElement),
+    'Tab leaves the collapsed group',
+  )
+  await page.keyboard.press('Shift+Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.nodeId), 'g')
+}
+
+async function checkPanels(page) {
+  const board = page.locator('#dynamic')
+  await board.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  const panel = board.getByRole('search')
+  await panel.getByRole('textbox').fill('项目')
+  const start = await panel.boundingBox()
+  await page.evaluate(() => window.setReadOnly(false))
+  const tools = board.locator('.dou-whiteboard-toolbar')
+  await tools.waitFor()
+  for (const height of [0, 68]) {
+    if (height) await tools.evaluate((el, h) => (el.style.height = h + 'px'), height)
+    await settle(page)
+    const bar = await tools.boundingBox()
+    const box = await panel.boundingBox()
+    assert.ok(box.y >= bar.y + bar.height, 'find moves below the drawing tools')
+    const hit = await board.locator('[data-node-id=note]').boundingBox()
+    assert.ok(hit.y >= box.y + box.height, 'result clears the repositioned panel')
+  }
+  await page.evaluate(() => window.setReadOnly(true))
+  await settle(page)
+  assert.equal((await panel.boundingBox()).y, start.y)
+}
+
+async function checkPan(page) {
+  const editor = page.locator('#flow')
+  await editor.evaluate((el) => {
+    el.style.minWidth = '900px'
+    el.style.minHeight = '400px'
+  })
+  await settle(page)
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await editor.getByRole('search').getByRole('textbox').fill('项目甲')
+  await settle(page)
+  const node = editor.locator('[data-node-id="0"]')
+  assert.equal((await editor.boundingBox()).width, 900)
+  const before = await node.boundingBox()
+  await editor.dispatchEvent('wheel', { deltaY: 100, shiftKey: true })
+  const moved = await node.boundingBox()
+  assert.equal(moved.x, before.x - 100)
+  await editor.evaluate((el) => (el.style.minWidth = '901px'))
+  await settle(page)
+  assert.equal((await editor.boundingBox()).width, 901)
+  assert.deepEqual(
+    await node.boundingBox(),
+    moved,
+    'resizing keeps a visible panned result in place',
+  )
+  await editor.evaluate((el) => (el.style.minWidth = '280px'))
+  await settle(page)
+  const narrowView = await editor.boundingBox()
+  const visible = await node.boundingBox()
+  assert.ok(
+    visible.x >= narrowView.x && visible.x + visible.width <= narrowView.x + narrowView.width,
+    'clipping the result restores it',
+  )
+}
+
+async function checkShadow(page) {
+  const state = await page.evaluate(async () => {
+    const map = window.mountShadow()
+    await new Promise(requestAnimationFrame)
+    const focused = await map.focusNode('leaf')
+    return { focused, id: document.activeElement.shadowRoot?.activeElement?.dataset.id }
+  })
+  assert.deepEqual(state, { focused: true, id: 'leaf' })
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url))
 const server = await createServer({
   configFile: `${root}playground/vite.config.ts`,
@@ -302,6 +395,17 @@ try {
   assert.ok(result.x >= side.x && result.x + result.width <= side.x + side.width)
   assert.equal(await page.evaluate(() => window.sidebarMap.focusNode('leaf')), true)
   assert.equal(await page.evaluate(() => document.activeElement.dataset.id), 'leaf')
+  const leaf = sidebar.locator('[data-id=leaf]')
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ControlOrMeta+=')
+    const edge = await leaf.boundingBox()
+    assert.ok(edge.x >= side.x && edge.x + edge.width <= side.x + side.width)
+    assert.ok(await leaf.evaluate((el) => el === document.activeElement))
+  }
+  await checkGroup(page)
+  await checkPanels(page)
+  await checkPan(page)
+  await checkShadow(page)
   const touch = await browser.newPage({
     hasTouch: true,
     reducedMotion: 'reduce',

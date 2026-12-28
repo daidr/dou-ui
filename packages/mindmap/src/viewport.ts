@@ -323,6 +323,8 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const rect = viewport.value!.getBoundingClientRect()
     return { x: clientX - rect.left, y: clientY - rect.top }
   }
+  const beginPinch = () =>
+    createCanvasPinch(touches, local, { x: x.value, y: y.value, zoom: scale.value }, clampZoom)
   function start(event: PointerEvent) {
     if (event.button !== 0) return
     if (event.pointerType === 'touch') {
@@ -335,12 +337,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       if (touches.size === 2) {
         drag.value = undefined
         for (const id of touches.keys()) viewport.value!.setPointerCapture(id)
-        pinch = createCanvasPinch(
-          touches,
-          local,
-          { x: x.value, y: y.value, zoom: scale.value },
-          clampZoom,
-        )
+        pinch = beginPinch()
         return
       }
     }
@@ -369,7 +366,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     // Implicit capture on a topic transfers to the viewport at pinch start.
     if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return
     if (drag.value?.id === event.pointerId) drag.value = undefined
-    if (touches.delete(event.pointerId) && touches.size < 2) pinch = undefined
+    if (touches.delete(event.pointerId) && pinch) {
+      // Rebase on the remaining pair before either finger moves again.
+      pinch = touches.size >= 2 ? beginPinch() : undefined
+    }
   }
   return {
     tools,

@@ -123,6 +123,47 @@ async function panToEnd(wrapper: ReturnType<typeof setup>) {
 }
 
 describe('DouMindMap', () => {
+  it.each(['pointerup', 'pointercancel'])(
+    'rebases a pinch when a finger leaves by %s',
+    async (type) => {
+      sizedViewport()
+      const wrapper = setup({ data: { id: 'r', label: '主题' } })
+      const root = wrapper.get<HTMLElement>('.dou-mind-map__viewport')
+      root.element.setPointerCapture = vi.fn<HTMLElement['setPointerCapture']>()
+      const zoom = () => (wrapper.vm as unknown as MindMapExpose).scale
+      const touch = (event: string, pointerId: number, clientX: number) =>
+        root.trigger(event, {
+          pointerType: 'touch',
+          pointerId,
+          clientX,
+          clientY: 100,
+          button: 0,
+          isPrimary: pointerId === 1,
+        })
+      await touch('pointerdown', 1, 100)
+      await touch('pointerdown', 2, 150)
+      await touch('pointermove', 1, 90)
+      expect(zoom()).toBeCloseTo(1.2)
+      await touch('pointerdown', 3, 300)
+      await touch(type, 1, 90)
+      await touch('pointermove', 3, 301)
+      expect(zoom()).toBeCloseTo((1.2 * 151) / 150, 5)
+      wrapper.unmount()
+    },
+  )
+  it('keeps the focused leaf visible through keyboard zoom and reset', async () => {
+    sizedViewport(375)
+    const wrapper = setup({ data: chain(), layout: 'right' })
+    await wrapper.get('[data-id=root]').trigger('keydown', { key: 'End' })
+    await nextTick()
+    const leaf = wrapper.get<HTMLElement>('[data-id=end]')
+    for (const key of ['=', '+', '=', '+', '-', '0']) {
+      await leaf.trigger('keydown', { key, ctrlKey: true })
+      expect(document.activeElement).toBe(leaf.element)
+      expectVisible(leaf.element)
+    }
+    expect(bounds(leaf.element).scale).toBe(1)
+  })
   it('scales with wheel distance and leaves unmodified and horizontal scrolling alone', () => {
     sizedViewport()
     const wrapper = setup({ data: { id: 'r', label: '主题' } })

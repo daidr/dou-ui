@@ -2025,12 +2025,13 @@ function startBox(event: PointerEvent, client: Point) {
   capture(event.pointerId)
 }
 
+const beginPinch = () => createCanvasPinch(touches, local, { ...viewport.value }, clampZoom)
 function startPinch() {
   clearPress()
   endGesture()
   // Both fingers report back here even when they leave the editor.
   for (const id of touches.keys()) capture(id)
-  pinch = createCanvasPinch(touches, local, { ...viewport.value }, clampZoom)
+  pinch = beginPinch()
 }
 
 /** Where the pointer is over the editor, for pasting under it. */
@@ -3288,9 +3289,9 @@ const ghostStyle = computed(() => {
 
 function onPointerUp(event: PointerEvent) {
   if (event.pointerType === 'touch') {
-    touches.delete(event.pointerId)
+    const removed = touches.delete(event.pointerId)
     if (pinch) {
-      if (touches.size < 2) pinch = null
+      if (removed) pinch = touches.size >= 2 ? beginPinch() : null
       return
     }
   }
@@ -3482,8 +3483,9 @@ function menuFromPointer(target: FlowMenuTarget, client: Point, event: Event) {
 const isEditable = (el: Element) =>
   !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
 
-/** Nodes in the order Tab visits them: along the edges, left to right. */
 const readingOrder = () => flowOrder(doc.value)
+// A node outside the viewport can be revealed. A folded descendant cannot.
+const keyboardOrder = () => readingOrder().filter((node) => !hiddenIn.value.has(node.id))
 
 function focusNode(id: string) {
   // Drawn even while out of view, until it is revealed.
@@ -3679,7 +3681,7 @@ function onKeydown(event: KeyboardEvent) {
       (el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible',
     ) === target
   ) {
-    const last = readingOrder().at(-1)
+    const last = keyboardOrder().at(-1)
     if (last) {
       event.preventDefault()
       focusNode(last.id)
@@ -3741,7 +3743,7 @@ function onKeydown(event: KeyboardEvent) {
       break
     case 'Tab': {
       if (!onCanvas) return
-      const order = readingOrder()
+      const order = keyboardOrder()
       if (!order.length) return
       const current = (target as HTMLElement).dataset?.nodeId
       const index = current ? order.findIndex((n) => n.id === current) : -1
@@ -3878,7 +3880,7 @@ const foundRects = computed(() =>
 )
 
 /** Place the selected result in the space left by the measured panels. */
-function centerResult(id: string) {
+function centerResult(id: string, passive = false) {
   const layer = panelsLayer.value
   const node = nodeById.value.get(id)
   if (!layer || !node || !layer.clientHeight || !layer.clientWidth) return
@@ -3890,10 +3892,10 @@ function centerResult(id: string) {
     if (!r?.height || !r.width) return []
     return [
       {
-        x: r.left - origin.left - gap,
-        y: r.top - origin.top - gap,
-        width: r.width + gap * 2,
-        height: r.height + gap * 2,
+        x: r.left - origin.left,
+        y: r.top - origin.top,
+        width: r.width,
+        height: r.height,
       },
     ]
   })
@@ -3903,8 +3905,31 @@ function centerResult(id: string) {
     width: layer.clientWidth - gap * 2,
     height: layer.clientHeight - gap * 2,
   }
-  const { zoom } = viewport.value
-  const room = resultRoom(view, panels, rect, zoom)
+  const { x, y, zoom } = viewport.value
+  if (passive) {
+    // Preserve a manual pan unless the result is clipped or covered.
+    const hit = {
+      x: x + rect.x * zoom,
+      y: y + rect.y * zoom,
+      width: rect.width * zoom,
+      height: rect.height * zoom,
+    }
+    if (
+      hit.x >= 0 &&
+      hit.y >= 0 &&
+      hit.x + hit.width <= layer.clientWidth &&
+      hit.y + hit.height <= layer.clientHeight &&
+      !panels.some((panel) => intersects(hit, panel))
+    )
+      return
+  }
+  const padded = panels.map((p) => ({
+    x: p.x - gap,
+    y: p.y - gap,
+    width: p.width + gap * 2,
+    height: p.height + gap * 2,
+  }))
+  const room = resultRoom(view, padded, rect, zoom)
   setViewport(
     {
       x: room.x + room.width / 2 - (rect.x + rect.width / 2) * zoom,
@@ -4045,15 +4070,35 @@ function holdTouch(event: TouchEvent) {
 
 /** The editor's size on screen, for the minimap. */
 const size = ref({ width: 0, height: 0 })
-// the find panel finds its place again as the editor changes size
+function repositionFind() {
+  placeFind()
+  void nextTick(() => {
+    const id = found.value[currentFound.value]
+    if (id) centerResult(id, true)
+  })
+}
+
+// Fixed panels can mount or resize independently of the editor (e.g. when
+// a read-only whiteboard becomes editable). Observe only while finding.
 watch(
-  [findOpen, size],
-  () => {
-    if (!findOpen.value) return
-    placeFind()
-    void nextTick(() => {
-      const id = found.value[currentFound.value]
-      if (id) centerResult(id)
+  findOpen,
+  (open, _, onCleanup) => {
+    const layer = panelsLayer.value
+    if (!open || !layer) return
+    const resize =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(repositionFind) : undefined
+    const observePanels = () => {
+      resize?.disconnect()
+      resize?.observe(layer)
+      for (const panel of fixedPanels()) resize?.observe(panel, { box: 'border-box' })
+      repositionFind()
+    }
+    const children = new MutationObserver(observePanels)
+    children.observe(layer, { childList: true })
+    observePanels()
+    onCleanup(() => {
+      children.disconnect()
+      resize?.disconnect()
     })
   },
   { flush: 'post' },

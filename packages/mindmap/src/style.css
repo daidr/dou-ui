@@ -71,21 +71,50 @@
   }
   .dou-mind-map__controls {
     box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
+    min-width: 0;
     border: 1px solid var(--dou-color-border);
     border-radius: calc(var(--dou-radius-control) + 2px);
     background-color: var(--dou-color-bg-surface);
     box-shadow: var(--dou-shadow-sm);
   }
+  .dou-mind-map__scroll {
+    position: relative;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    border-radius: var(--dou-radius-control);
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    &.has-more-left {
+      --fade-left: 32px;
+    }
+    &.has-more-right {
+      --fade-right: 32px;
+    }
+    &:is(.has-more-left, .has-more-right) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--fade-left, 0px),
+        #000 calc(100% - var(--fade-right, 0px)),
+        transparent
+      );
+    }
+  }
+  .dou-mind-map__row {
+    display: flex;
+    align-items: center;
+    width: max-content;
+    gap: 2px;
+    padding: 2px;
+  }
   .dou-mind-map__percent {
     display: grid;
     min-width: 48px;
     text-align: center;
-    /* Reserve three digits in the actual font so fitting cannot wrap the controls. */
+    /* Keep the other buttons in place when the percentage changes. */
     &::before,
     & > span {
       grid-area: 1 / 1;
@@ -99,6 +128,9 @@
     --dou-button-height: 28px;
     --dou-button-fg: var(--dou-color-text-secondary);
     --dou-button-bg-hover: var(--dou-color-bg-muted);
+    &:focus-visible {
+      outline-offset: 0;
+    }
   }
   .dou-mind-map__controls button:hover {
     color: var(--dou-color-text);

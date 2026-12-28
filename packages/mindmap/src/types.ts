@@ -1,6 +1,7 @@
 import type { MindMapLayout, MindMapNode } from './layout'
 
 export interface MindMapMessages {
+  controls: string
   search: string
   previous: string
   next: string

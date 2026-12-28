@@ -3,6 +3,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { DouButton, DouConfigProvider, DouFindReplace, DouTooltip, useLocale } from 'dou-ui'
 import { FocusIcon, MinusIcon, PlusIcon, SearchIcon, ZoomInIcon, ZoomOutIcon } from '@dou-ui/icons'
 import { indexTree, type Topic } from './layout'
+import ToolbarScroll from './toolbar-scroll.vue'
 import { useViewport } from './viewport'
 import type { MindMapProps, MindMapEmits, MindMapExpose, MindMapSlots } from './types'
 
@@ -20,6 +21,7 @@ const { locale } = useLocale()
 const messages = computed(() => ({
   ...(locale.value.name === 'zh-TW'
     ? {
+        controls: '畫布控制',
         search: '搜尋主題',
         previous: '上一個結果',
         next: '下一個結果',
@@ -31,6 +33,7 @@ const messages = computed(() => ({
       }
     : locale.value.name.startsWith('zh')
       ? {
+          controls: '画布控制',
           search: '搜索主题',
           previous: '上一个结果',
           next: '下一个结果',
@@ -41,6 +44,7 @@ const messages = computed(() => ({
           collapse: '折叠',
         }
       : {
+          controls: 'Canvas controls',
           search: 'Search topics',
           previous: 'Previous result',
           next: 'Next result',
@@ -342,7 +346,7 @@ defineExpose<MindMapExpose>(api)
         </DouConfigProvider>
       </div>
       <div ref="controls" class="dou-mind-map__footer">
-        <div class="dou-mind-map__controls">
+        <ToolbarScroll :label="messages.controls">
           <template v-if="showZoom">
             <DouTooltip :content="messages.zoomOut">
               <DouButton
@@ -386,7 +390,7 @@ defineExpose<MindMapExpose>(api)
               <SearchIcon />
             </DouButton>
           </DouTooltip>
-        </div>
+        </ToolbarScroll>
       </div>
     </template>
     <div

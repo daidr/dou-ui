@@ -25,7 +25,49 @@ try {
     }
     return samples.slice(-8)
   })
-  assert.deepEqual(frames, Array(8).fill(frames[0]), 'wrapped percentage must settle')
+  assert.deepEqual(frames, Array(8).fill(frames[0]), 'toolbar height and percentage must settle')
+  const narrow = page.locator('#wrap')
+  const buttons = narrow.locator('.dou-mind-map__controls button')
+  const rowCount = () =>
+    buttons.evaluateAll((nodes) => new Set(nodes.map((el) => el.offsetTop)).size)
+  assert.equal(await rowCount(), 1, 'large text must not wrap the toolbar')
+  const strip = narrow.locator('.dou-mind-map__scroll')
+  await narrow.evaluate((el) => (el.style.width = '124px'))
+  await narrow.locator('.has-more-right').waitFor()
+  assert.equal(await rowCount(), 1)
+  const first = buttons.first()
+  const last = buttons.last()
+  await first.focus()
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press(key)
+      const focused = narrow.locator('button:focus')
+      const box = await focused.boundingBox()
+      const view = await strip.boundingBox()
+      assert.ok(box.x >= view.x && box.x + box.width <= view.x + view.width)
+    }
+    const end = key === 'Tab'
+    assert.ok(await (end ? last : first).evaluate((el) => el === document.activeElement))
+    await narrow
+      .locator(end ? '.has-more-left:not(.has-more-right)' : '.has-more-right:not(.has-more-left)')
+      .waitFor()
+  }
+  // A mouse click near a faded edge must not move the button before pointerup.
+  const zoom = narrow.getByRole('button', { name: '放大' })
+  await strip.evaluate(
+    (el) => (el.scrollLeft = el.querySelector('[aria-label="放大"]').offsetLeft - 10),
+  )
+  const button = await zoom.boundingBox()
+  const percent = narrow.locator('.dou-mind-map__percent')
+  const original = await percent.textContent()
+  await page.mouse.click(button.x + 5, button.y + button.height / 2)
+  assert.notEqual(await percent.textContent(), original, 'edge button should handle the click')
+  await narrow.evaluate((el) => (el.style.width = '375px'))
+  await narrow.locator('.has-more-left, .has-more-right').waitFor({ state: 'detached' })
+  assert.equal(
+    await strip.evaluate((el) => el.scrollWidth),
+    await strip.evaluate((el) => el.clientWidth),
+  )
 
   for (const id of ['pan', 'short']) {
     const map = page.locator(`#${id}`)
@@ -93,7 +135,7 @@ try {
   )
   assert.deepEqual(await topic.boundingBox(), panned, 'closing search preserves partial titles')
   process.stdout.write(
-    'PASS Mind map toolbar wrapping, search clearance, fitting and pan position\n',
+    'PASS Mind map toolbar scrolling, search clearance, fitting and pan position\n',
   )
 } finally {
   await browser?.close()

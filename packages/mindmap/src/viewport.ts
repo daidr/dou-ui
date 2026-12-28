@@ -48,7 +48,13 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const transform = computed(() => `translate(${x.value}px, ${y.value}px) scale(${scale.value})`)
   let mode: 'initial' | 'fit' | 'manual' = 'initial'
   let width = 0
+  let height = 0
   let bottom = 0
+  // A sidebar can pass through many unusably small sizes. Project each frame
+  // from the user's last view, not the temporary scale of the previous frame.
+  let resizeOrigin:
+    { id: string; visible: boolean; scale: number; x: number; y: number } | undefined
+
   // Panning uses the whole canvas. Fitting and navigation keep titles below
   // the floating controls, including a wrapped or custom toolbar.
   let inset = 0
@@ -57,6 +63,11 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   // show the toggle even when an expanded parent isn't hovered yet.
   const toggles = new Map<string, number>()
   let observer: ResizeObserver | undefined
+
+  function setMode(next: typeof mode) {
+    resizeOrigin = undefined
+    mode = next
+  }
 
   function fit(initial: boolean) {
     const el = viewport.value
@@ -103,7 +114,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
 
   function fitView() {
     shrink = undefined
-    mode = 'fit'
+    setMode('fit')
     fit(false)
   }
 
@@ -155,8 +166,10 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const before = previous?.get(active.value)
     // Panning can leave the keyboard tab stop outside the area being read.
     const target = targetBox(active.value)
-    const wasVisible = target && contains(target)
     const { clientWidth, clientHeight } = viewport.value
+    const resized = width !== clientWidth || height !== clientHeight
+    const origin = resized && resizeOrigin?.id === active.value ? resizeOrigin : undefined
+    const wasVisible = origin?.visible ?? (!!target && contains(target))
     const nextInset = tools.value?.offsetHeight ?? 0
     const nextBottom = clientHeight - (controls.value?.offsetHeight ?? 0)
     // A hidden viewport could not recover its position during the last resize.
@@ -165,6 +178,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (width !== clientWidth || bottom !== nextBottom || !tools.value) shrink = undefined
     inset = nextInset
     width = clientWidth
+    height = clientHeight
     bottom = nextBottom
     const sizes = new Map<string, { width: number; height: number }>()
     toggles.clear()
@@ -187,17 +201,27 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     if (mode !== 'manual') fit(mode === 'initial')
     else if (!previous || !before || !after) fitView()
     else {
-      // Pin the operated topic, not the root or the bounds of its subtree.
-      x.value += (center(before).x - center(after).x) * scale.value
-      y.value += (center(before).y - center(after).y) * scale.value
+      // Pin the operated topic in screen coordinates, even if hidden DOM
+      // elements briefly measured zero during the resize.
+      const anchor = origin ?? {
+        id: active.value,
+        visible: wasVisible,
+        scale: scale.value,
+        x: x.value + center(before).x * scale.value,
+        y: y.value + center(before).y * scale.value,
+      }
+      scale.value = anchor.scale
+      x.value = anchor.x - center(after).x * anchor.scale
+      y.value = anchor.y - center(after).y * anchor.scale
       // Closing a panel can raise the readability threshold without hiding
       // any content. Keep that partial view unless the old area was unusable.
       const current = targetBox(active.value)!
-      if (
+      const recover =
         (wasVisible && !contains(current)) ||
-        (!hasReadableTopic() && (wasHidden || narrowed || layoutChanged(previous, layout.boxes)))
-      )
-        reveal(active.value, false)
+        (!hasReadableTopic() &&
+          (origin !== undefined || wasHidden || narrowed || layoutChanged(previous, layout.boxes)))
+      if (recover) reveal(active.value, false)
+      if (resized) resizeOrigin = recover || !width || bottom <= inset ? anchor : undefined
     }
   }
 
@@ -229,7 +253,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const h = bottom - inset
     if (!w || !el.clientHeight || h <= 0 || !width) return false
     const z = scale.value
-    mode = 'manual'
+    setMode('manual')
     if ((!readable || z >= 0.85) && contains(box, 8)) return true
     // Leave room for the focus ring without spending a short canvas on padding.
     const padX = viewPadding(w, 20)
@@ -261,7 +285,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     x.value = px - ((px - x.value) * z) / scale.value
     y.value = py - ((py - y.value) * z) / scale.value
     scale.value = z
-    mode = 'manual'
+    setMode('manual')
   }
   function wheel(event: WheelEvent) {
     if (!(event.ctrlKey || event.metaKey)) return
@@ -282,7 +306,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   }
   function move(event: PointerEvent) {
     if (drag.value?.id !== event.pointerId) return
-    mode = 'manual'
+    setMode('manual')
     x.value = event.clientX - drag.value.x
     y.value = event.clientY - drag.value.y
   }
@@ -302,11 +326,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     drag,
     start,
     move,
-    pin: () => {
-      mode = 'manual'
-    },
-    reset: () => {
-      mode = 'initial'
-    },
+    pin: () => setMode('manual'),
+    reset: () => setMode('initial'),
   }
 }

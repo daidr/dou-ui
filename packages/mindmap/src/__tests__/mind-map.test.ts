@@ -536,20 +536,52 @@ describe('DouMindMap', () => {
     await resize(96)
     expect(bounds(root).left).toBeCloseTo(8)
   })
-  it.each(['directly', 'via zero width'])(
-    'keeps a zoomed topic visible after shrinking %s',
-    async (path) => {
+  it.each([[], [0], [0, 8], [420, 60, 0, 4, 80, 235]].map((frames) => ({ frames })))(
+    'keeps a zoomed topic visible after shrinking via $frames',
+    async ({ frames }) => {
       const resize = sizedViewport(1000)
       const wrapper = setup({ collapsedKeys: ['root'] })
       await wrapper.get('[aria-label="放大"]').trigger('click')
       const root = wrapper.get<HTMLElement>('[data-id=root]').element
       expect(bounds(root).left).toBeGreaterThan(375)
-      if (path === 'via zero width') await resize(0)
+      for (const width of frames) await resize(width)
       await resize(375)
       expectVisible(root)
       expect(bounds(root).scale).toBe(1.25)
+      expect((bounds(root).left + bounds(root).right + 27 * 1.25) / 2).toBeCloseTo(375 / 2)
     },
   )
+  it('keeps the focused leaf visible when another topic also fits after reopening', async () => {
+    const resize = sizedViewport(1000)
+    const wrapper = setup({
+      data: { id: 'root', label: '目录', children: [{ id: 'leaf', label: '详情' }] },
+    })
+    const api = wrapper.vm as unknown as MindMapExpose
+    api.zoomIn()
+    await api.focusNode('leaf')
+    const leaf = wrapper.get<HTMLElement>('[data-id=leaf]').element
+    expect(bounds(leaf).left).toBeGreaterThan(500)
+    expectVisible(leaf)
+    await resize(0)
+    await resize(500)
+    expect(document.activeElement).toBe(leaf)
+    expectVisible(leaf)
+    expect(bounds(leaf).scale).toBe(1.25)
+  })
+  it('restores the panned branch across tiny frames and respects subsequent user input', async () => {
+    const resize = sizedViewport()
+    const wrapper = setup({ data: chain() })
+    const end = await panToEnd(wrapper)
+    const before = bounds(end)
+    for (const width of [0, 8, 140, 375]) await resize(width)
+    expect(bounds(end)).toEqual(before)
+    await resize(8)
+    await resize(260)
+    await pan(wrapper, -50)
+    const moved = bounds(wrapper.get<HTMLElement>('[data-id=root]').element)
+    await resize(375)
+    expect(bounds(wrapper.get<HTMLElement>('[data-id=root]').element)).toEqual(moved)
+  })
   it('fits the expanded bounds of a collapsed root and both outer branch toggles', async () => {
     const resize = sizedViewport(124)
     const wrapper = setup({

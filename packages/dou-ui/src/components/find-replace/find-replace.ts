@@ -17,6 +17,8 @@ export interface FindReplaceProps {
   error?: string
   /** Only find: no replace box, and the replace keys do nothing. */
   readonly?: boolean
+  /** Handle Ctrl/⌘+F while focus is inside this panel. */
+  findShortcut?: boolean
 }
 
 export interface FindReplaceEmits {

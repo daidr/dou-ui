@@ -1,0 +1,57 @@
+{
+  "name": "@dou-ui/mindmap",
+  "version": "0.1.0-alpha.38",
+  "description": "DouUI 的思维导图：从有序主题树自动排版，支持折叠与搜索",
+  "keywords": [
+    "vue",
+    "vue3",
+    "mindmap",
+    "mind-map",
+    "tree"
+  ],
+  "license": "MIT",
+  "author": "daidr <daidr@daidr.me>",
+  "homepage": "https://github.com/daidr/dou-ui#readme",
+  "bugs": "https://github.com/daidr/dou-ui/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daidr/dou-ui.git",
+    "directory": "packages/mindmap"
+  },
+  "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./dist/style.js"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style": {
+      "types": "./dist/style.d.ts",
+      "import": "./dist/style.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build && vue-tsc -p tsconfig.build.json && bun scripts/build-style.ts"
+  },
+  "peerDependencies": {
+    "dou-ui": "workspace:*",
+    "vue": "^3.5.0"
+  },
+  "dependencies": {
+    "@dou-ui/icons": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

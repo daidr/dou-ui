@@ -19,6 +19,7 @@ const groups = [
         link: '/form-builder/',
       },
       { key: 'code', name: '代码编辑器', label: '@dou-ui/code', link: '/code/' },
+      { key: 'mindmap', name: '思维导图', label: '@dou-ui/mindmap', link: '/mindmap/' },
       { key: 'pivot', name: '数据透视', label: '@dou-ui/pivot', link: '/pivot/' },
       { key: 'dashboard', name: '仪表盘', label: '@dou-ui/dashboard', link: '/dashboard/' },
     ],

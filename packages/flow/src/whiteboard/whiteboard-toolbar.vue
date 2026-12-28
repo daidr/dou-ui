@@ -13,8 +13,8 @@ import {
   StickyNoteIcon,
   TypeIcon,
 } from '@dou-ui/icons'
-import { DouTooltip, scrollPositionOf } from 'dou-ui'
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch, type Component } from 'vue'
+import { DouTooltip, ToolbarScroll } from 'dou-ui'
+import { computed, useTemplateRef, watch, type Component } from 'vue'
 import { useFlowEditor } from '../context'
 import { pickImages } from './image'
 import { imageKey, whiteboardKeys, type WhiteboardTool } from './model'
@@ -57,9 +57,23 @@ const groups = computed(() =>
 /** Tools that go back to select after one use, unless kept with a double click. */
 const once = new Set<WhiteboardTool>(['rect', 'ellipse', 'diamond', 'sticky', 'text'])
 
+// Follow shortcuts and external changes, but keep the clicked tool under
+// the pointer for the second click of a double click.
+const toolbar = useTemplateRef<InstanceType<typeof ToolbarScroll>>('toolbar')
+let picked: WhiteboardTool | undefined
+watch(
+  state.tool,
+  (tool) => {
+    if (tool !== picked) toolbar.value?.revealSelected()
+    picked = undefined
+  },
+  { flush: 'post' },
+)
+
 // A click picks the tool for one use; a double click keeps it. Focus goes
 // back to the canvas, where the tool is used and its keys work.
 function pick(tool: WhiteboardTool, keep: boolean) {
+  picked = tool
   state.tool.value = tool
   state.locked.value = keep && once.has(tool)
   ctx.root.value?.focus({ preventScroll: true })
@@ -68,106 +82,54 @@ function pick(tool: WhiteboardTool, keep: boolean) {
 function insertImage() {
   pickImages(ctx)
 }
-
-// Too narrow for every tool: one row that scrolls sideways, faded at the
-// side with more, and the tool in hand kept in view.
-const el = useTemplateRef<HTMLElement>('el')
-const more = ref({ start: false, end: false })
-/** Right to left; read when the row is laid out, not on every scroll. */
-let rtl = false
-function measure() {
-  const box = el.value
-  if (!box) return
-  // from the start, also right to left, and kept in range while the row bounces
-  const left = Math.abs(scrollPositionOf(box, rtl).left)
-  const rest = box.scrollWidth - box.clientWidth - left
-  more.value = { start: left > 1, end: rest > 1 }
-}
-let observer: ResizeObserver | undefined
-watch(
-  el,
-  (box) => {
-    observer?.disconnect()
-    if (!box || typeof ResizeObserver === 'undefined') return
-    observer = new ResizeObserver(() => {
-      rtl = getComputedStyle(box).direction === 'rtl'
-      measure()
-    })
-    observer.observe(box)
-  },
-  { flush: 'post' },
-)
-onBeforeUnmount(() => observer?.disconnect())
-watch(
-  () => state.tool.value,
-  () => {
-    const box = el.value
-    const button = box?.querySelector<HTMLElement>('[aria-pressed="true"]')
-    if (!box || !button || box.scrollWidth <= box.clientWidth) return
-    const start = button.offsetLeft - 24
-    const end = button.offsetLeft + button.offsetWidth + 24 - box.clientWidth
-    if (box.scrollLeft > start) box.scrollLeft = start
-    else if (box.scrollLeft < end) box.scrollLeft = end
-  },
-  { flush: 'post' },
-)
 </script>
 
 <template>
-  <div
+  <ToolbarScroll
     v-if="!ctx.readonly.value || ctx.canComment.value"
     class="dou-whiteboard-toolbar"
     data-flow-overlay
-    role="toolbar"
-    :aria-label="t.tools"
+    :label="t.tools"
+    ref="toolbar"
   >
-    <div
-      ref="el"
-      class="dou-whiteboard-toolbar__scroll"
-      :class="{ 'has-more-start': more.start, 'has-more-end': more.end }"
-      @scroll.passive="measure"
-    >
-      <template v-for="(group, i) in groups" :key="i">
-        <span v-if="i" class="dou-whiteboard-toolbar__divider" />
-        <DouTooltip
-          v-for="item in group"
-          :key="item.tool"
-          :content="t[item.tool]"
-          :shortcut="whiteboardKeys[item.tool]"
-          placement="bottom"
-        >
-          <button
-            type="button"
-            class="dou-whiteboard-toolbar__button"
-            :class="{ 'is-locked': state.tool.value === item.tool && state.locked.value }"
-            :aria-pressed="state.tool.value === item.tool"
-            :aria-label="t[item.tool]"
-            @click="pick(item.tool, false)"
-            @dblclick="pick(item.tool, true)"
-          >
-            <component
-              :is="item.tool === 'hand' && state.panning.value ? HandGrabIcon : item.icon"
-            />
-          </button>
-        </DouTooltip>
-      </template>
+    <template v-for="(group, i) in groups" :key="i">
+      <span v-if="i" class="dou-canvas-toolbar__divider dou-whiteboard-toolbar__divider" />
       <DouTooltip
-        v-if="!ctx.readonly.value"
-        :content="t.image"
-        :shortcut="imageKey"
+        v-for="item in group"
+        :key="item.tool"
+        :content="t[item.tool]"
+        :shortcut="whiteboardKeys[item.tool]"
         placement="bottom"
       >
         <button
           type="button"
           class="dou-whiteboard-toolbar__button"
-          :class="{ 'is-busy': state.uploading.value > 0 }"
-          :aria-label="t.image"
-          :aria-busy="state.uploading.value > 0 || undefined"
-          @click="insertImage"
+          :class="{ 'is-locked': state.tool.value === item.tool && state.locked.value }"
+          :aria-pressed="state.tool.value === item.tool"
+          :aria-label="t[item.tool]"
+          @click="pick(item.tool, false)"
+          @dblclick="pick(item.tool, true)"
         >
-          <ImageIcon />
+          <component :is="item.tool === 'hand' && state.panning.value ? HandGrabIcon : item.icon" />
         </button>
       </DouTooltip>
-    </div>
-  </div>
+    </template>
+    <DouTooltip
+      v-if="!ctx.readonly.value"
+      :content="t.image"
+      :shortcut="imageKey"
+      placement="bottom"
+    >
+      <button
+        type="button"
+        class="dou-whiteboard-toolbar__button"
+        :class="{ 'is-busy': state.uploading.value > 0 }"
+        :aria-label="t.image"
+        :aria-busy="state.uploading.value > 0 || undefined"
+        @click="insertImage"
+      >
+        <ImageIcon />
+      </button>
+    </DouTooltip>
+  </ToolbarScroll>
 </template>

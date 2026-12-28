@@ -358,6 +358,32 @@ describe('DouFlowEditor', () => {
     wrapper.unmount()
   })
 
+  it.each(['pointerup', 'pointercancel'])(
+    'rebases a pinch when a finger leaves by %s',
+    async (type) => {
+      const { wrapper, root } = setup()
+      const editor = wrapper.findComponent(DouFlowEditor)
+      const zoom = () => editor.emitted<[{ zoom: number }]>('update:viewport')?.at(-1)?.[0].zoom
+      const touch = (event: string, pointerId: number, clientX: number) =>
+        root.trigger(event, {
+          pointerType: 'touch',
+          pointerId,
+          clientX,
+          clientY: 100,
+          button: 0,
+          isPrimary: pointerId === 1,
+        })
+      await touch('pointerdown', 1, 100)
+      await touch('pointerdown', 2, 150)
+      await touch('pointermove', 1, 90)
+      expect(zoom()).toBeCloseTo(1.2)
+      await touch('pointerdown', 3, 300)
+      await touch(type, 1, 90)
+      await touch('pointermove', 3, 301)
+      expect(zoom()).toBeCloseTo((1.2 * 151) / 150, 5)
+      wrapper.unmount()
+    },
+  )
   it('pans with one finger after a pinch whose finger lifted outside the editor', async () => {
     const { wrapper, root } = setup()
     const editor = wrapper.findComponent(DouFlowEditor)

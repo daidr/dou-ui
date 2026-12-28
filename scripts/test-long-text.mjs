@@ -48,6 +48,133 @@ async function checkLayout(page, label) {
   assert.deepEqual(issues, [], label)
 }
 
+async function checkDialogPadding(page, scene) {
+  const insets = await page.locator('.dou-dialog__panel').evaluate((panel) => {
+    const rect = (selector) => panel.querySelector(selector).getBoundingClientRect()
+    const body = rect('.dou-dialog__body')
+    const content = rect(
+      panel.classList.contains('dou-dialog-box')
+        ? '.dou-dialog-box__content'
+        : '.dou-dialog__body > div',
+    )
+    const title = rect('[role="heading"]')
+    const field = panel.querySelector('.dou-dialog-box__field')?.getBoundingClientRect()
+    return {
+      left: content.left - body.left,
+      right: body.right - content.right,
+      top: content.top - title.bottom,
+      bottom: body.bottom - (field ?? content).bottom,
+      footer: getComputedStyle(panel.querySelector('footer')).padding,
+      field: field && [
+        field.left - title.left,
+        field.top - content.bottom,
+        body.right - field.right,
+      ],
+    }
+  })
+  const flush = scene.includes('flush')
+  const box = !scene.startsWith('dialog')
+  assert.deepEqual(
+    insets,
+    {
+      left: flush ? 0 : box ? 52 : 20, // 20px padding + 20px icon + 12px gap
+      right: flush ? 0 : 20,
+      top: flush ? 0 : box ? 4 : 8,
+      bottom: flush && !scene.startsWith('prompt') ? 0 : 20,
+      footer: '12px 20px',
+      field: scene.startsWith('prompt') ? [0, 16, 20] : undefined,
+    },
+    scene,
+  )
+}
+
+function visibleInPanel(el) {
+  const box = el.getBoundingClientRect()
+  const panel = el.closest('.dou-dialog__panel').getBoundingClientRect()
+  return box.left >= panel.left && box.right <= panel.right
+}
+
+async function checkWideDialog(page, url) {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  const first = page.getByRole('button', { name: '首列' })
+  const last = page.getByRole('button', { name: '末列' })
+  const heading = page.getByRole('heading')
+  const before = await heading.boundingBox()
+  await first.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await last.evaluate((el) => el === document.activeElement))
+  assert.ok(await last.evaluate(visibleInPanel), 'Tab brings the last column into view')
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await first.evaluate(visibleInPanel))
+  assert.ok(!(await last.evaluate(visibleInPanel)))
+
+  const cdp = await page.context().newCDPSession(page)
+  const table = await page.locator('table').boundingBox()
+  const y = table.y + table.height / 2
+  const touch = (type, x) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y }] : [] })
+  for (let i = 0; i < 2; i++) {
+    await touch('touchStart', 305)
+    for (let x = 265; x >= 25; x -= 40) await touch('touchMove', x)
+    await touch('touchEnd')
+  }
+  await cdp.detach()
+  await page.waitForFunction(visibleInPanel, await last.elementHandle(), { timeout: 3000 })
+  assert.deepEqual(await heading.boundingBox(), before, 'only the contents move horizontally')
+
+  await page.setViewportSize({ width: 360, height: 140 })
+  assert.ok(await page.locator('.dou-dialog').evaluate((el) => el.scrollHeight > el.clientHeight))
+  assert.ok(
+    await page.locator('.dou-dialog__body').evaluate((el) => el.scrollHeight === el.clientHeight),
+  )
+}
+
+async function checkPlainTable(page, url, box) {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  const region = box ? '.dou-dialog-box__content' : '.dou-dialog__body'
+  const control = box ? '.dou-dialog-box__confirm' : '.dou-dialog__close'
+  await page.locator(`${region}[tabindex="0"]`).waitFor({ timeout: 3000 })
+  if (!box) {
+    assert.ok(await page.locator('.dou-dialog__panel:focus').count())
+    await page.keyboard.press('Tab')
+  }
+  assert.ok(await page.locator(`${control}:focus`).count())
+  await page.keyboard.press('Tab')
+  assert.ok(await page.locator(`${region}:focus`).count())
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector).scrollLeft > 0,
+    region,
+    { timeout: 3000 },
+  )
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    assert.ok(await page.locator(`${control}:focus`).count())
+    await page.keyboard.press(key)
+    assert.ok(await page.locator(`${region}:focus`).count())
+  }
+  await page.setViewportSize({ width: 840, height: 640 })
+  await page.locator(`${region}:not([tabindex])`).waitFor({ timeout: 3000 })
+}
+
+async function checkInfiniteDialog(page, url, fullscreen) {
+  await page.setViewportSize({ width: 360, height: 480 })
+  await page.goto(url)
+  await page.getByText('文件 20', { exact: true }).waitFor()
+  const next = page.getByText('文件 21', { exact: true })
+  assert.equal(await next.count(), 0)
+  const scroller = page.locator(fullscreen ? '.dou-dialog__body' : '.dou-dialog')
+  assert.ok(
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+      return el.scrollTop > 0
+    }),
+  )
+  await next.waitFor({ timeout: 3000 })
+}
+
 let browser
 try {
   await server.listen()
@@ -118,8 +245,13 @@ try {
     'confirm',
     'prompt',
     'dialog',
+    'alert&flush',
+    'confirm&flush',
+    'prompt&flush',
+    'dialog&flush',
     'drawer',
     'dialog&long',
+    'dialog&long&flush',
     'drawer&long',
   ]) {
     await page.setViewportSize({ width: 360, height: scene.includes('long') ? 240 : 640 })
@@ -127,6 +259,7 @@ try {
     const title = page.getByRole('heading')
     await title.waitFor()
     await checkLayout(page, scene)
+    if (!scene.startsWith('drawer')) await checkDialogPadding(page, scene)
     await page.setViewportSize({ width: 390, height: 640 })
     await checkLayout(page, `${scene} 390px`)
     await page.setViewportSize({ width: 360, height: 240 })
@@ -155,6 +288,18 @@ try {
     }
     await page.keyboard.press('Escape')
     await title.waitFor({ state: 'hidden' })
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['wide', 'wide&prompt']) {
+    await checkWideDialog(page, url + scene)
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['wide&plain', 'wide&plain&alert']) {
+    await checkPlainTable(page, url + scene, scene.includes('alert'))
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['infinite', 'infinite&alert', 'infinite&fullscreen']) {
+    await checkInfiniteDialog(page, url + scene, scene.includes('fullscreen'))
     process.stdout.write(`PASS ${scene}\n`)
   }
   assert.deepEqual(errors, [])

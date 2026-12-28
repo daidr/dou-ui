@@ -7,10 +7,12 @@ import { useScopeAttrs } from '../../utils/scope-id'
 import { useLocale } from '../config-provider/use-config'
 import type { DialogExpose, DialogProps, DialogSlots } from './dialog'
 import { useTeleport } from '../../utils/teleport'
+import { useHorizontalTabIndex } from './use-horizontal-tab-index'
 
 defineOptions({ name: 'DouDialog', inheritAttrs: false })
 
 const props = withDefaults(defineProps<DialogProps>(), {
+  bodyPadding: 'default',
   centered: false,
   closable: true,
   closeOnMask: true,
@@ -40,6 +42,8 @@ async function close() {
 
 const root = useTemplateRef<HTMLElement>('root')
 const panel = useTemplateRef<HTMLElement>('panel')
+const body = useTemplateRef<HTMLElement>('body')
+const bodyTabIndex = useHorizontalTabIndex(body, () => open.value && props.bodyPadding === 'none')
 const { rendered, zIndex, theme, maskListeners } = useModal({
   open,
   root,
@@ -138,7 +142,11 @@ defineExpose<DialogExpose>({ close })
           aria-modal="true"
           tabindex="-1"
           :aria-labelledby="hasTitle ? `${id}-title` : undefined"
-          :class="[ns.e('panel'), ns.is('draggable', canDrag)]"
+          :class="[
+            ns.e('panel'),
+            ns.is('draggable', canDrag),
+            bodyPadding === 'none' && ns.m('body-padding-none'),
+          ]"
           :style="panelStyle"
           v-bind="{ ...scopeAttrs(), ...$attrs }"
         >
@@ -177,7 +185,7 @@ defineExpose<DialogExpose>({ close })
                 <CloseIcon />
               </button>
             </header>
-            <div :class="ns.e('body')"><slot /></div>
+            <div ref="body" :class="ns.e('body')" :tabindex="bodyTabIndex"><slot /></div>
             <footer v-if="slots.footer" :class="ns.e('footer')">
               <slot name="footer" :close="close" />
             </footer>

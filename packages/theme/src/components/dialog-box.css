@@ -74,4 +74,47 @@
     font-size: var(--dou-font-size-sm);
     line-height: 20px;
   }
+
+  /* Only the message spans the panel. The optional icon still indents the title and field. */
+  .dou-dialog-box__main.is-flush {
+    display: grid;
+    grid-template-columns: var(--dou-dialog-padding) auto minmax(0, 1fr) var(--dou-dialog-padding);
+    gap: 0;
+
+    & > .dou-dialog-box__icon {
+      grid-column: 2;
+      margin-block-start: var(--dou-dialog-padding);
+      margin-inline-end: 12px;
+    }
+
+    & > .dou-dialog-box__text {
+      display: contents;
+
+      & > .dou-dialog-box__title {
+        grid-column: 3;
+        margin-block-start: var(--dou-dialog-padding);
+      }
+
+      & > .dou-dialog-box__content {
+        grid-column: 1 / -1;
+        margin-top: 0;
+        /* Keep the title and prompt field in place when a wide message scrolls. */
+        overflow: auto hidden;
+
+        &:focus-visible {
+          outline: 2px solid var(--dou-color-focus);
+          outline-offset: -2px;
+        }
+
+        & > :focus-visible {
+          outline-offset: -2px;
+        }
+      }
+
+      & > .dou-dialog-box__field {
+        grid-column: 3;
+        margin-block-end: var(--dou-dialog-padding);
+      }
+    }
+  }
 }

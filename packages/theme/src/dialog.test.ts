@@ -38,4 +38,13 @@ describe('dialog.css', () => {
   it('leaves the body of a DialogBox to the shared rule', () => {
     expect(read('dialog-box.css')).not.toMatch(/\.dou-dialog__body\s*\{[^}]*padding/)
   })
+
+  it('overrides the header gap on the direct body without resetting the shared padding', () => {
+    const modifier = '.dou-dialog--body-padding-none'
+    expect(css.indexOf(modifier)).toBeGreaterThan(
+      css.indexOf('.dou-dialog__header + .dou-dialog__body'),
+    )
+    expect(rule(css, modifier)).not.toContain('--dou-dialog-padding')
+    expect(rule(css.slice(css.indexOf(modifier)), '& > .dou-dialog__body')).toContain('padding: 0;')
+  })
 })

@@ -8,17 +8,16 @@ import type { VNode } from 'vue'
  * only once it renders, so a `v-if` that should empty the slot goes on the
  * component itself.
  */
-export function rendersSomething(nodes: unknown): boolean {
-  return (Array.isArray(nodes) ? nodes : [nodes]).some((node) => {
-    if (!isVNode(node)) {
-      if (typeof node === 'string') return node.trim() !== ''
-      return typeof node === 'number'
-    }
-    if (node.type === Comment) return false
-    if (node.type === Text) return String(node.children ?? '').trim() !== ''
-    if (node.type === Fragment) return rendersSomething(node.children)
-    return true
-  })
+export function rendersSomething(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(rendersSomething)
+  if (!isVNode(node)) {
+    if (typeof node === 'string') return node.trim() !== ''
+    return typeof node === 'number'
+  }
+  if (node.type === Comment) return false
+  if (node.type === Text) return String(node.children ?? '').trim() !== ''
+  if (node.type === Fragment) return rendersSomething(node.children)
+  return true
 }
 
 /**

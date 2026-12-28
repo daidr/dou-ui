@@ -1,3 +1,5 @@
+export type DialogBodyPadding = 'default' | 'none'
+
 export interface DialogProps {
   /** Whether the dialog is open, bound with `v-model:open`. */
   open?: boolean
@@ -5,6 +7,8 @@ export interface DialogProps {
   title?: string
   /** The width of the panel; a number is in px. */
   width?: string | number
+  /** Set to `none` to take the default slot to the edges, keeping the header and footer padded. */
+  bodyPadding?: DialogBodyPadding
   /** Center the panel vertically instead of placing it near the top. */
   centered?: boolean
   /** Show a close button in the header. */

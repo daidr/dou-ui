@@ -23,6 +23,10 @@ export interface UseMeasuredSizesOptions<K> {
    * the sum of the sizes before it.
    */
   start?: (index: number) => number
+  /** Which box should trigger a remeasurement, e.g. when item padding changes. */
+  observeBox?: ResizeObserverBoxOptions
+  /** Restore a custom scroll anchor instead of shifting for each item starting above the view. */
+  onMeasure?: (el: HTMLElement, previous: ReturnType<typeof createOffsets>) => void
   /** Called right after a height change above the view shifts the scroll position. */
   onShift?: (shift: number, el: HTMLElement) => void
 }
@@ -31,7 +35,7 @@ export interface UseMeasuredSizesOptions<K> {
  * Item offsets for a list whose items are measured once rendered.
  *
  * Unmeasured items count at their estimate. Rendered items are watched for
- * size changes; when one entirely above the view changes, the scroll
+ * size changes; when one above the top of the view changes, the scroll
  * position moves by the same amount, so what the reader sees stays put. On
  * iOS hosts with native `scrollend` support, positive growth during touch or
  * momentum scrolling is deferred via negative `margin-top` and absorbed atomically.
@@ -72,7 +76,8 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     let shift = 0
     let changed = false
     const el = options.container()
-    const top = el ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
+    const previous = options.onMeasure ? offsets.value : undefined
+    const top = el && !previous ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
     const count = options.count()
     const seen = new Set<K>()
     for (const { key, index } of items) {
@@ -82,16 +87,15 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       const before = sizeOf(index)
       const diff = size - before
       if (known.has(key) && Math.abs(diff) < 0.01) continue
-      // Use the old bounds: a visible item can expand below the reader's
-      // position, while a fully scrolled-out item can grow into the view.
-      const start = startOf(index)
-      if (start < top && start + before <= top) shift += diff
       known.set(key, size)
       changed = true
+      if (!previous && startOf(index) < top) shift += diff
     }
     if (!changed) return
     version.value++
-    if (el && Math.abs(shift) >= 0.5) {
+    if (el && previous) {
+      options.onMeasure?.(el, previous)
+    } else if (el && Math.abs(shift) >= 0.5) {
       touch.shiftScroll(el, shift, options.content ? options.content() : undefined)
       options.onShift?.(shift, el)
     }
@@ -135,7 +139,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     }
     tracked.set(element, { key, index })
     add(element, key)
-    observer?.observe(element)
+    observer?.observe(element, { box: options.observeBox })
   }
   function add(element: Element, key: K) {
     let set = byKey.get(key)

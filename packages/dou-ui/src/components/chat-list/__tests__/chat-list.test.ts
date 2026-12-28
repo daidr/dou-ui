@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createFakeResizeObserver } from '../../../../../../test/resize-observer'
 import { DouChatList, useTouchScroll } from '../../../index'
 import type { ChatListExpose, ChatListProps } from '../chat-list'
 
@@ -19,6 +20,26 @@ function makeVirtualMsgs(from: number, count: number): VirtualMsg[] {
   return Array.from({ length: count }, (_, i) => ({ id: from + i, text: `消息 ${from + i}` }))
 }
 
+function measuredChat(margin = 0) {
+  const ro = createFakeResizeObserver()
+  const items = makeVirtualMsgs(0, 20)
+  const wrapper = mount(DouChatList, {
+    props: { items, itemKey: 'id', estimateSize: 100, autoScroll: false },
+    attachTo: document.body,
+  })
+  const el = wrapper.get('.dou-virtual-list').element as HTMLElement
+  sized(el, 2000, 400)
+  const spacer = wrapper.get('.dou-virtual-list__spacer').element as HTMLElement
+  spacer.style.marginTop = `${margin}px`
+  const row = wrapper.get('[data-index="1"]').element
+  const resize = (height: number) => ro.fire(new Map([[row, height]]), (target) => target === row)
+  const scroll = (top: number) => {
+    el.scrollTop = top
+    return wrapper.get('.dou-virtual-list').trigger('scroll')
+  }
+  return { wrapper, el, items, resize, scroll, spacer, ro }
+}
+
 function touchEvent(
   type: string,
   points: { clientX?: number; clientY: number; identifier?: number }[] = [],
@@ -29,45 +50,6 @@ function touchEvent(
     clientY: point.clientY,
   }))
   return Object.assign(new Event(type, { bubbles: true }), { touches })
-}
-
-function createFakeResizeObserver() {
-  const observers: {
-    elements: Set<Element>
-    callback: ResizeObserverCallback
-  }[] = []
-  class FakeResizeObserver {
-    elements = new Set<Element>()
-    constructor(public callback: ResizeObserverCallback) {
-      observers.push(this)
-    }
-    observe(element: Element) {
-      this.elements.add(element)
-    }
-    unobserve(element: Element) {
-      this.elements.delete(element)
-    }
-    disconnect() {
-      this.elements.clear()
-    }
-  }
-  vi.stubGlobal('ResizeObserver', FakeResizeObserver)
-  return {
-    observers,
-    fire(sizes?: Map<Element, number>, filter?: (target: Element) => boolean) {
-      for (const observer of observers) {
-        const entries = [...observer.elements]
-          .filter((target) => !filter || filter(target))
-          .map((target) => {
-            const block = sizes?.get(target)
-            return (block !== undefined
-              ? { target, borderBoxSize: [{ inlineSize: 390, blockSize: block }] }
-              : { target }) as unknown as ResizeObserverEntry
-          })
-        if (entries.length) observer.callback(entries, observer as unknown as ResizeObserver)
-      }
-    },
-  }
 }
 
 const nativeUserAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent')
@@ -591,18 +573,9 @@ describe('DouChatList', () => {
   })
 
   it('keeps a partly visible message in place throughout expansion and collapse', async () => {
-    const ro = createFakeResizeObserver()
-    const wrapper = mount(DouChatList, {
-      props: { items: makeVirtualMsgs(0, 20), itemKey: 'id', estimateSize: 100, autoScroll: false },
-      attachTo: document.body,
-    })
-    const el = wrapper.get('.dou-virtual-list').element as HTMLElement
-    sized(el, 2000, 400)
-    const row = wrapper.get('[data-index="1"]').element
-    const resize = (height: number) => ro.fire(new Map([[row, height]]), (target) => target === row)
+    const { wrapper, el, resize, scroll } = measuredChat()
     resize(215.25)
-    el.scrollTop = 227.75 // The message starts at 100, with 87.5px still visible.
-    await wrapper.get('.dou-virtual-list').trigger('scroll')
+    await scroll(227.75) // The message starts at 100, with 87.5px still visible.
 
     for (const height of [236, 260.5, 274.5, 254, 223.5, 215.25]) {
       resize(height)
@@ -612,14 +585,73 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
-  it('compensates only rows ending at or above the viewport before a resize', async () => {
-    const ro = createFakeResizeObserver()
-    const wrapper = mount(DouChatList, {
-      props: { items: makeVirtualMsgs(0, 20), itemKey: 'id', estimateSize: 100, autoScroll: false },
-      attachTo: document.body,
+  it('carries subpixel changes at the viewport edge until the reader scrolls', async () => {
+    const { wrapper, el, resize, scroll } = measuredChat()
+    await scroll(200)
+    resize(100.25)
+    expect(el.scrollTop).toBe(200)
+    await nextTick()
+    resize(160)
+    expect(el.scrollTop).toBe(260)
+    resize(160.25)
+    await scroll(259)
+    resize(180)
+    expect(el.scrollTop).toBe(259)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { margin: 4, top: 202, expected: 202 },
+    { margin: -12, top: 190, expected: 250 },
+  ])(
+    'accounts for a $margin px spacer margin before compensating',
+    async ({ margin, top, expected }) => {
+      const { wrapper, el, resize, scroll } = measuredChat(margin)
+      await scroll(top)
+      resize(160)
+      expect(el.scrollTop).toBe(expected)
+      wrapper.unmount()
+    },
+  )
+
+  it('anchors the next visible message after a collapse without a scroll event', async () => {
+    const { wrapper, el, items, resize, scroll } = measuredChat()
+    resize(200)
+    await scroll(250)
+    resize(100)
+    expect(el.scrollTop).toBe(250)
+    await wrapper.setProps({
+      items: [...items.slice(0, 2), ...makeVirtualMsgs(30, 1), ...items.slice(2)],
     })
-    const el = wrapper.get('.dou-virtual-list').element as HTMLElement
-    sized(el, 2000, 400)
+    expect(el.scrollTop).toBe(350)
+    await wrapper.setProps({ items })
+    expect(el.scrollTop).toBe(250)
+    wrapper.unmount()
+  })
+
+  it('counts deferred iOS shifts only once when measuring with a spacer margin', async () => {
+    mockIOSScrollEnd()
+    const { wrapper, el, resize, scroll, spacer } = measuredChat(4)
+    await scroll(224)
+    el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
+    el.dispatchEvent(touchEvent('touchmove', [{ clientY: 520 }]))
+    await scroll(204)
+    el.dispatchEvent(touchEvent('touchend'))
+    resize(160)
+    expect(el.scrollTop).toBe(204)
+    expect(spacer.style.marginTop).toBe('-56px')
+    // Scroll back into the trailing 2px of the row during momentum.
+    await scroll(202)
+    resize(180)
+    expect(spacer.style.marginTop).toBe('-56px')
+    el.dispatchEvent(new Event('scrollend'))
+    expect(el.scrollTop).toBe(262)
+    expect(spacer.style.marginTop).toBe('4px')
+    wrapper.unmount()
+  })
+
+  it('compensates only rows ending at or above the viewport before a resize', async () => {
+    const { wrapper, ro, el, scroll } = measuredChat()
     const above = wrapper.get('[data-index="0"]').element
     const edge = wrapper.get('[data-index="1"]').element
     const resize = (first: number, second: number) => {
@@ -630,14 +662,12 @@ describe('DouChatList', () => {
       ro.fire(sizes, (target) => sizes.has(target))
     }
     resize(100, 100)
-    el.scrollTop = 200
-    await wrapper.get('.dou-virtual-list').trigger('scroll')
+    await scroll(200)
     resize(120, 160) // Both were fully above the view, including the one ending at 200.
     expect(el.scrollTop).toBe(280)
     await nextTick()
 
-    el.scrollTop = 279.5 // Half a pixel of the second row is now visible.
-    await wrapper.get('.dou-virtual-list').trigger('scroll')
+    await scroll(279.5) // Half a pixel of the second row is now visible.
     resize(100, 100) // Only the first row's shrinkage should move the viewport.
     expect(el.scrollTop).toBe(259.5)
     wrapper.unmount()

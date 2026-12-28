@@ -68,9 +68,9 @@ const measuredSizes = useMeasuredSizes({
   keyOf: (index) => keyOf(props.items[index]!, index),
   estimate: (index) => sizeBy(props.estimateSize, index),
   container: () => elRef.value,
-  onShift: (_shift, el) => {
-    syncScroll(el)
-  },
+  // ChatList carries the message gap as padding on each item.
+  observeBox: 'border-box',
+  onMeasure: restoreAfterMeasure,
 })
 const fixedOffsets = computed(() =>
   createOffsets(props.items.length, (index) => sizeBy(props.itemSize!, index)),
@@ -126,7 +126,8 @@ function onScroll(event: Event) {
   // iOS reports positions past either end while the content bounces back
   const top = logicalTopOf(el)
   scrollTop.value = top
-  remember(el)
+  // An echo of our own scroll must not discard the exact subpixel anchor.
+  if (anchor?.top !== top) remember(el, top)
   emit('scroll', event)
   const atEnd = top + el.clientHeight >= el.scrollHeight + pending - props.endThreshold
   if (atEnd && !reachedEnd && props.items.length) emit('endReached')
@@ -149,16 +150,59 @@ watch(
 // With measured items, items added or removed above the view keep the
 // first visible item where it was, e.g. earlier messages loaded on top,
 // also when the view is at the very top.
-let anchor: { key: VirtualListKey; offset: number } | undefined
-function remember(el: HTMLElement) {
+let anchor:
+  { key: VirtualListKey; index: number; offset: number; top: number; origin: number } | undefined
+
+function itemOrigin(el: HTMLElement) {
+  const spacer = el.firstElementChild
+  if (!spacer) return 0
+  // ChatList adjusts the first gap with a margin. Undo any temporary iOS
+  // margin shift here because logicalTopOf already includes that shift.
+  return (Number.parseFloat(getComputedStyle(spacer).marginTop) || 0) + touch.pendingShift(el)
+}
+
+function remember(el: HTMLElement, top = logicalTopOf(el), target = top, heldIndex?: number) {
   if (!measured.value || !props.items.length) return (anchor = undefined)
-  const top = logicalTopOf(el)
-  const index = offsets.value.find(top)
+  const origin = itemOrigin(el)
+  const index = heldIndex ?? offsets.value.find(target - origin)
   anchor = {
     key: keyOf(props.items[index]!, index),
-    offset: offsets.value.start(index) - top,
+    index,
+    top,
+    origin,
+    offset: offsets.value.start(index) - target,
   }
 }
+
+function restoreTarget(el: HTMLElement, top: number, target: number, heldIndex?: number) {
+  touch.shiftScroll(el, target - top)
+  const actual = logicalTopOf(el)
+  scrollTop.value = actual
+  // Keep fractions skipped by shiftScroll or rounded by the browser, but
+  // don't carry a clamped scroll target past the end of the list.
+  if (Math.abs(actual - target) < 1) remember(el, actual, target, heldIndex)
+  else remember(el, actual)
+}
+
+function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
+  if (!measured.value || !props.items.length) return
+  const top = logicalTopOf(el)
+  const origin = itemOrigin(el)
+  // Hold the first visible item, not its bottom. If the reader moved before
+  // the scroll event arrived, find the new anchor in the pre-resize layout.
+  const held =
+    anchor?.top === top &&
+    anchor.origin === origin &&
+    anchor.index < props.items.length &&
+    keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
+      ? anchor
+      : undefined
+  const index = held?.index ?? previous.find(top - origin)
+  const offset = held?.offset ?? previous.start(index) - top
+  // Even with zero shift, a collapse may have exposed a different first item.
+  restoreTarget(el, top, offsets.value.start(index) - offset)
+}
+
 function syncScroll(el: HTMLElement) {
   scrollTop.value = logicalTopOf(el)
   remember(el)
@@ -175,7 +219,7 @@ function targetOf(items: T[]) {
   if (!held) return undefined
   const index = items.findIndex((item, at) => keyOf(item, at) === held.key)
   if (index < 0) return undefined
-  return Math.max(0, offsets.value.start(index) - held.offset)
+  return { index, top: Math.max(0, offsets.value.start(index) - held.offset) }
 }
 // Keep the rendered window on the anchored item before DOM updates so visible
 // items stay mounted and newly prepended items do not briefly render at top.
@@ -183,7 +227,7 @@ watch(
   () => props.items,
   (items) => {
     const target = targetOf(items)
-    if (target !== undefined) scrollTop.value = target
+    if (target !== undefined) scrollTop.value = target.top
   },
 )
 watch(
@@ -196,8 +240,9 @@ watch(
       remember(el)
       return
     }
-    touch.shiftScroll(el, target - logicalTopOf(el))
-    syncScroll(el)
+    // Keep the original message through the first measurement of prepended
+    // history, even when a few pixels of the previous gap are still visible.
+    restoreTarget(el, logicalTopOf(el), target.top, target.index)
   },
   { flush: 'post' },
 )

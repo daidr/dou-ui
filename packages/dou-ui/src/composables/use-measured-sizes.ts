@@ -23,6 +23,10 @@ export interface UseMeasuredSizesOptions<K> {
    * the sum of the sizes before it.
    */
   start?: (index: number) => number
+  /** Which box should trigger a remeasurement, e.g. when item padding changes. */
+  observeBox?: ResizeObserverBoxOptions
+  /** Restore a custom scroll anchor instead of shifting for each item starting above the view. */
+  onMeasure?: (el: HTMLElement, previous: ReturnType<typeof createOffsets>) => void
   /** Called right after a height change above the view shifts the scroll position. */
   onShift?: (shift: number, el: HTMLElement) => void
 }
@@ -72,7 +76,8 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     let shift = 0
     let changed = false
     const el = options.container()
-    const top = el ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
+    const previous = options.onMeasure ? offsets.value : undefined
+    const top = el && !previous ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
     const count = options.count()
     const seen = new Set<K>()
     for (const { key, index } of items) {
@@ -84,11 +89,13 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       if (known.has(key) && Math.abs(diff) < 0.01) continue
       known.set(key, size)
       changed = true
-      if (startOf(index) < top) shift += diff
+      if (!previous && startOf(index) < top) shift += diff
     }
     if (!changed) return
     version.value++
-    if (el && Math.abs(shift) >= 0.5) {
+    if (el && previous) {
+      options.onMeasure?.(el, previous)
+    } else if (el && Math.abs(shift) >= 0.5) {
       touch.shiftScroll(el, shift, options.content ? options.content() : undefined)
       options.onShift?.(shift, el)
     }
@@ -98,6 +105,10 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     typeof ResizeObserver === 'undefined'
       ? undefined
       : new ResizeObserver((entries) => {
+          // A hidden panel reports zero for every item. Keep the last layout
+          // until the scroller has a box again; a visible zero-height row is valid.
+          const container = options.onMeasure && options.container()
+          if (container && !container.clientHeight && !container.getClientRects().length) return
           const items: { key: K; index: number }[] = []
           for (const entry of entries) {
             const item = tracked.get(entry.target)
@@ -132,7 +143,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     }
     tracked.set(element, { key, index })
     add(element, key)
-    observer?.observe(element)
+    observer?.observe(element, { box: options.observeBox })
   }
   function add(element: Element, key: K) {
     let set = byKey.get(key)
@@ -157,5 +168,5 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
   onBeforeUnmount(() => observer?.disconnect())
 
-  return { offsets, sizeOf, track, prune }
+  return { offsets, sizeOf, track, prune, isMeasured: (key: K) => known.has(key) }
 }

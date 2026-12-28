@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { h } from 'vue'
 import type { Component } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createFakeResizeObserver } from '../../../../../../test/resize-observer'
 import { DouTable } from '../../../index'
 
 const Table = DouTable as Component
@@ -156,6 +157,41 @@ describe('DouTable virtual rows', () => {
     region: '',
     cpu: i,
   }))
+
+  it('keeps the visible detail in place when its offscreen main row grows', ({
+    onTestFinished,
+  }) => {
+    const ro = createFakeResizeObserver()
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const wrapper = mount(Table, {
+      props: {
+        columns,
+        data: many,
+        virtual: true,
+        maxHeight: 440,
+        expandable: true,
+        expanded: [0],
+      },
+      slots: { expand: () => h('p', '详情') },
+      attachTo: document.body,
+    })
+    onTestFinished(() => wrapper.unmount())
+    const el = wrapper.get('.dou-table__wrapper').element as HTMLElement
+    Object.defineProperty(el, 'scrollHeight', { get: () => 44000 })
+    const main = wrapper.get('tbody tr.dou-table__row').element
+    const detail = wrapper.get('.dou-table__detail-row').element
+    const sizes = new Map([
+      [main, 60],
+      [detail, 200],
+    ])
+    ro.fire(sizes, (target) => sizes.has(target))
+    el.scrollTop = 150
+    sizes.set(main, 100)
+    ro.fire(sizes, (target) => target === main)
+    expect(el.scrollTop).toBe(190)
+  })
 
   it('renders only the rows in view with spacers for the rest', () => {
     const wrapper = mount(Table, {

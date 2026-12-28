@@ -158,6 +158,29 @@ async function checkPan(page) {
   )
 }
 
+async function checkSidebarRestore(page, sidebar, leaf) {
+  await sidebar.evaluate((el) => (el.style.width = '1000px'))
+  await settle(page)
+  await page.evaluate(() => window.sidebarMap.fitView())
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await page.keyboard.press('ControlOrMeta+0')
+  const positions = () =>
+    sidebar
+      .getByRole('treeitem')
+      .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().left))
+  const original = await positions()
+  await sidebar.evaluate((el) => (el.style.width = '140px'))
+  await settle(page)
+  const compact = await sidebar.boundingBox()
+  const last = await leaf.boundingBox()
+  assert.ok(last.x >= compact.x && last.x + last.width <= compact.x + compact.width)
+  await sidebar.evaluate((el) => (el.style.width = '1000px'))
+  await settle(page)
+  assert.deepEqual(await positions(), original, 'reopening the sidebar restores the entire branch')
+  assert.ok(await leaf.evaluate((el) => el === document.activeElement))
+}
+
 async function checkNarrowZoom(page) {
   const map = page.locator('#pan')
   const topic = map.getByRole('treeitem')
@@ -506,6 +529,7 @@ try {
     assert.ok(edge.x >= side.x && edge.x + edge.width <= side.x + side.width)
     assert.ok(await leaf.evaluate((el) => el === document.activeElement))
   }
+  await checkSidebarRestore(page, sidebar, leaf)
   await sidebar.evaluate((el) => {
     el.style.width = '800px'
     el.style.setProperty('--sidebar-height', '140px')

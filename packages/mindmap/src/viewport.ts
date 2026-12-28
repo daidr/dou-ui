@@ -51,6 +51,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
   const y = ref(0)
   const transform = computed(() => `translate(${x.value}px, ${y.value}px) scale(${scale.value})`)
   let mode: 'initial' | 'fit' | 'manual' = 'initial'
+  let keyboardTarget: string | undefined
   let width = 0
   let height = 0
   let bottom = 0
@@ -70,6 +71,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
 
   function setMode(next: typeof mode) {
     resizeOrigin = undefined
+    keyboardTarget = undefined
     mode = next
   }
 
@@ -217,6 +219,12 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       scale.value = anchor.scale
       x.value = anchor.x - center(after).x * anchor.scale
       y.value = anchor.y - center(after).y * anchor.scale
+      // Keyboard zoom may deliberately leave a title taller than the view.
+      // Keep following it at that scale until the user pans or navigates.
+      if (keyboardTarget === active.value) {
+        panToFocus(active.value)
+        return
+      }
       // Closing a panel can raise the readability threshold without hiding
       // any content. Keep that partial view unless the old area was unusable.
       const current = targetBox(active.value)!
@@ -306,6 +314,23 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     scale.value = z
     setMode('manual')
   }
+  // Keyboard zoom owns the scale. Pan only as far as necessary, centering
+  // the title itself when the topic and its toggle cannot fit together.
+  function panToFocus(id: string) {
+    keyboardTarget = id
+    const box = targetBox(id)
+    const title = drawing.value?.boxes.get(id)
+    if (!box || !title || !width || bottom <= inset) return
+    const z = scale.value
+    function shift(offset: number, length: number, available: number) {
+      const room = available - length * z
+      const pad = Math.min(8, room / 2)
+      return Math.max(pad - offset, Math.min(0, room - pad - offset))
+    }
+    const horizontal = box.width * z > width ? title : box
+    x.value += shift(x.value + horizontal.x * z, horizontal.width, width)
+    y.value += shift(y.value + box.y * z - inset, box.height, bottom - inset)
+  }
   function wheel(event: WheelEvent) {
     if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return
     event.preventDefault()
@@ -383,6 +408,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     isTitleInView,
     reveal,
     zoomTo,
+    panToFocus,
     wheel,
     drag,
     start,

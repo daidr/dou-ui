@@ -103,6 +103,26 @@ async function checkPanels(page) {
   assert.equal((await panel.boundingBox()).y, start.y)
 }
 
+async function checkPanelOrder(page) {
+  const editor = page.locator('#ordered')
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  const find = editor.getByRole('search')
+  await find.waitFor()
+  await settle(page)
+  const initial = await find.boundingBox()
+  const bar = await editor.locator('#panel-B').elementHandle()
+  assert.ok(initial.y + initial.height <= (await bar.boundingBox()).y)
+  await page.evaluate(() => window.swapPanels())
+  await settle(page)
+  assert.ok(await bar.evaluate((el) => el === document.getElementById('panel-B')))
+  const moved = await bar.boundingBox()
+  assert.ok((await find.boundingBox()).y >= moved.y + moved.height, 'find follows reordered panels')
+  await page.evaluate(() => window.swapPanels())
+  await settle(page)
+  assert.equal((await find.boundingBox()).y, initial.y)
+}
+
 async function checkPan(page) {
   const editor = page.locator('#flow')
   await editor.evaluate((el) => {
@@ -136,6 +156,90 @@ async function checkPan(page) {
     visible.x >= narrowView.x && visible.x + visible.width <= narrowView.x + narrowView.width,
     'clipping the result restores it',
   )
+}
+
+async function checkNarrowZoom(page) {
+  const map = page.locator('#pan')
+  const topic = map.getByRole('treeitem')
+  const width = await topic.evaluate((el) => el.offsetWidth)
+  await map.evaluate((el, w) => (el.style.width = w + 'px'), width + 10)
+  await settle(page)
+  await topic.focus()
+  for (const [key, factor] of [
+    ['0', 1],
+    ['=', 1.25],
+    ['0', 1],
+  ]) {
+    await page.keyboard.press('ControlOrMeta+' + key)
+    const rect = await topic.boundingBox()
+    const area = await map.boundingBox()
+    assert.ok(Math.abs(rect.width - width * factor) < 1)
+    assert.ok(Math.abs(rect.x + rect.width / 2 - area.x - area.width / 2) < 1)
+    assert.ok(await topic.evaluate((el) => el === document.activeElement))
+  }
+}
+
+async function checkDrag(page) {
+  const editor = page.locator('#editable')
+  await editor.scrollIntoViewIfNeeded()
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await editor.getByRole('search').getByRole('textbox').fill('项目')
+  const bar = editor.locator('.dou-flow-toolbar')
+  await bar.waitFor()
+  await settle(page)
+  const node = editor.locator('[data-node-id=hit]')
+  const area = await editor.boundingBox()
+  await page.mouse.move(area.x + 24, area.y + 300)
+  await page.mouse.down()
+  await page.mouse.move(area.x + 350, area.y + 300, { steps: 5 })
+  await bar.waitFor({ state: 'detached' })
+  const dragged = await node.boundingBox()
+  assert.ok(dragged.x >= area.x + area.width - 1, 'drag puts the result off screen')
+  await page.mouse.up()
+  await bar.waitFor({ state: 'attached' })
+  await settle(page)
+  assert.deepEqual(
+    await node.boundingBox(),
+    dragged,
+    'remounting the selection bar preserves the pan',
+  )
+}
+
+async function checkAnimatedResize(page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const editor = page.locator('#animated')
+  await editor.evaluate((el) => (el.style.minWidth = '1200px'))
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await settle(page)
+  const sample = await editor.evaluate(async (el) => {
+    const field = el.querySelector('input')
+    const node = el.querySelector('[data-node-id=hit]')
+    const center = () =>
+      node.getBoundingClientRect().left - el.getBoundingClientRect().left + node.offsetWidth / 2
+    const start = center()
+    field.value = '项目'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    const deadline = performance.now() + 500
+    while (center() <= start && performance.now() < deadline)
+      await new Promise(requestAnimationFrame)
+    const moving = center()
+    el.style.minWidth = '400px'
+    // Wait beyond both the original 240ms animation and a replacement.
+    const end = performance.now() + 550
+    while (performance.now() < end) await new Promise(requestAnimationFrame)
+    return { start, moving, final: center(), width: el.clientWidth, nodeWidth: node.offsetWidth }
+  })
+  assert.ok(
+    sample.moving > sample.start && sample.moving + sample.nodeWidth / 2 < sample.width,
+    JSON.stringify(sample),
+  )
+  assert.ok(
+    sample.final >= sample.nodeWidth / 2 && sample.final + sample.nodeWidth / 2 <= sample.width,
+    JSON.stringify(sample),
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
 }
 
 async function checkShadow(page) {
@@ -402,9 +506,33 @@ try {
     assert.ok(edge.x >= side.x && edge.x + edge.width <= side.x + side.width)
     assert.ok(await leaf.evaluate((el) => el === document.activeElement))
   }
+  await sidebar.evaluate((el) => {
+    el.style.width = '800px'
+    el.style.setProperty('--sidebar-height', '140px')
+  })
+  await settle(page)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await page.keyboard.press('ControlOrMeta+0')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ControlOrMeta+=')
+  await sidebar.evaluate((el) => (el.style.width = '440px'))
+  await settle(page)
+  const resized = await sidebar.boundingBox()
+  assert.equal(resized.height, 140)
+  const focused = await leaf.boundingBox()
+  assert.equal(await page.evaluate(() => window.sidebarMap.scale), 3)
+  assert.ok(await leaf.evaluate((el) => el === document.activeElement))
+  assert.ok(
+    focused.x >= resized.x && focused.x + focused.width <= resized.x + resized.width,
+    'keyboard zoom keeps the oversized leaf in view after narrowing',
+  )
   await checkGroup(page)
   await checkPanels(page)
+  await checkPanelOrder(page)
   await checkPan(page)
+  await checkNarrowZoom(page)
+  await checkDrag(page)
+  await checkAnimatedResize(page)
   await checkShadow(page)
   const touch = await browser.newPage({
     hasTouch: true,

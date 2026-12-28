@@ -868,7 +868,9 @@ function describe(node: FlowNode) {
 const clampZoom = (zoom: number) => Math.min(props.maxZoom, Math.max(props.minZoom, zoom))
 
 let animation = 0
+let findAnimation: { id: string; target: FlowViewport } | undefined
 function stopAnimation() {
+  findAnimation = undefined
   cancelAnimationFrame(animation)
   animation = 0
 }
@@ -879,13 +881,14 @@ function reachable(next: FlowViewport) {
 }
 
 /** Moves the view, as far as the nodes allow; `v-model:viewport` alone can go further. */
-function setViewport(target: FlowViewport, animate = false) {
+function setViewport(target: FlowViewport, animate = false, findId?: string) {
   stopAnimation()
   const next = reachable(target)
   if (!animate || reducedMotion.value || typeof requestAnimationFrame === 'undefined') {
     viewport.value = next
     return
   }
+  if (findId !== undefined) findAnimation = { id: findId, target: next }
   const from = { ...viewport.value }
   const start = performance.now()
   const duration = 240
@@ -898,6 +901,7 @@ function setViewport(target: FlowViewport, animate = false) {
       zoom: from.zoom + (next.zoom - from.zoom) * e,
     }
     animation = t < 1 ? requestAnimationFrame(frame) : 0
+    if (t === 1) findAnimation = undefined
   }
   animation = requestAnimationFrame(frame)
 }
@@ -3905,7 +3909,8 @@ function centerResult(id: string, passive = false) {
     width: layer.clientWidth - gap * 2,
     height: layer.clientHeight - gap * 2,
   }
-  const { x, y, zoom } = viewport.value
+  // Check where the animation will land, not a still-visible intermediate frame.
+  const { x, y, zoom } = passive && findAnimation?.id === id ? findAnimation.target : viewport.value
   if (passive) {
     // Preserve a manual pan unless the result is clipped or covered.
     const hit = {
@@ -3937,6 +3942,7 @@ function centerResult(id: string, passive = false) {
       zoom,
     },
     true,
+    id,
   )
 }
 
@@ -4087,10 +4093,18 @@ watch(
     if (!open || !layer) return
     const resize =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(repositionFind) : undefined
+    let observed: Element[] | undefined
     const observePanels = () => {
+      // The selection toolbar unmounts during a drag. Its return should
+      // neither restart resize observation nor undo the user's pan.
+      const panels = fixedPanels()
+      // Reordering keyed panels can move them without changing their sizes.
+      if (observed?.length === panels.length && observed.every((panel, i) => panel === panels[i]))
+        return
+      observed = panels
       resize?.disconnect()
       resize?.observe(layer)
-      for (const panel of fixedPanels()) resize?.observe(panel, { box: 'border-box' })
+      for (const panel of panels) resize?.observe(panel, { box: 'border-box' })
       repositionFind()
     }
     const children = new MutationObserver(observePanels)

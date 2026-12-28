@@ -256,16 +256,15 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const h = bottom - inset
     if (!w || !el.clientHeight || h <= 0 || !width) return false
     const z = scale.value
+    // A focus event following navigation must not discard the requested scale.
+    if (!readable && resizeOrigin?.id === id && contains(box)) return true
     setMode('manual')
     if ((!readable || z >= 0.85) && contains(box, 8)) return true
     // Leave room for the focus ring without spending a short canvas on padding.
     const padX = viewPadding(w, 20)
     const padY = viewPadding(h, 20)
-    scale.value = Math.min(
-      readable ? Math.max(1, z) : z,
-      (w - 2 * padX) / box.width,
-      (h - 2 * padY) / box.height,
-    )
+    const desired = readable ? Math.max(1, z) : z
+    scale.value = Math.min(desired, (w - 2 * padX) / box.width, (h - 2 * padY) / box.height)
     // Center the result only as far as the drawing allows. At an outer
     // leaf keep the parent branches in view instead of half a blank page.
     function offset(size: number, edge: number, span: number, target: number, padding: number) {
@@ -279,6 +278,19 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     const right = Math.max(map.left + map.width, box.x + box.width)
     x.value = offset(w, left, right - left, center(box).x, padX)
     y.value = inset + offset(h, map.top, map.height, center(box).y, padY)
+    // A search issued while hidden may first succeed on a frame just a
+    // few pixels wide. Project the next frame from the requested zoom, not
+    // this temporary fit. Pan, zoom and other navigation clear the anchor.
+    if (readable && scale.value < desired) {
+      const topic = center(map.boxes.get(id)!)
+      resizeOrigin = {
+        id,
+        visible: true,
+        scale: desired,
+        x: x.value + topic.x * scale.value,
+        y: y.value + topic.y * scale.value,
+      }
+    }
     return true
   }
 

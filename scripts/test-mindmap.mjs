@@ -69,6 +69,18 @@ try {
   const bar = await board.locator('.dou-whiteboard-toolbar').boundingBox()
   assert.ok(tool.x >= bar.x && tool.x + tool.width <= bar.x + bar.width)
   assert.ok(await board.evaluate((el) => el === document.activeElement))
+  // Both clicks must hit the same tool, even inside the trailing fade.
+  await board.evaluate((el) => (el.style.minWidth = '180px'))
+  await board.scrollIntoViewIfNeeded()
+  await page.keyboard.press('v')
+  const ellipse = board.getByRole('button', { name: '椭圆' })
+  const rect = await ellipse.boundingBox()
+  assert.equal((await board.boundingBox()).width, 180)
+  await page.mouse.dblclick(rect.x + rect.width / 2, rect.y + rect.height / 2, { delay: 40 })
+  assert.ok(
+    await ellipse.evaluate((el) => el.classList.contains('is-locked')),
+    'double click should lock the ellipse',
+  )
   await narrow.scrollIntoViewIfNeeded()
   // A mouse click near a faded edge must not move the button before pointerup.
   const zoom = narrow.getByRole('button', { name: '放大' })
@@ -91,7 +103,7 @@ try {
 
   for (const id of ['flow', 'board']) {
     const editor = page.locator('#' + id)
-    await editor.evaluate((el) => (el.style.width = '375px'))
+    await editor.evaluate((el) => (el.style.minWidth = '375px'))
     await editor.focus()
     await page.keyboard.press('ControlOrMeta+f')
     const input = editor.getByRole('textbox').first()
@@ -169,6 +181,18 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
   assert.deepEqual(await topic.boundingBox(), panned, 'closing search preserves partial titles')
+  const sidebar = page.locator('#sidebar')
+  assert.equal(await page.evaluate(() => window.sidebarMap.focusNode('leaf')), false)
+  await page.evaluate(() => window.sidebarMap.search('返程车次'))
+  await sidebar.evaluate((el) => (el.style.display = 'block'))
+  await page.waitForFunction(() => window.sidebarMap.scale < 0.1)
+  await sidebar.evaluate((el) => (el.style.width = '375px'))
+  await page.waitForFunction(() => window.sidebarMap.scale === 1)
+  const result = await sidebar.locator('.is-current').boundingBox()
+  const side = await sidebar.boundingBox()
+  assert.ok(result.x >= side.x && result.x + result.width <= side.x + side.width)
+  assert.equal(await page.evaluate(() => window.sidebarMap.focusNode('leaf')), true)
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), 'leaf')
   process.stdout.write(
     'PASS Canvas toolbar scrolling, mind map zoom, search clearance, fitting and pan position\n',
   )

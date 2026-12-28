@@ -141,7 +141,9 @@ function toggle(item: Topic) {
   update(keys)
 }
 function focusActive() {
-  scene.value?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true })
+  const button = scene.value?.querySelector<HTMLElement>('[tabindex="0"]')
+  button?.focus({ preventScroll: true })
+  return !!button && button.ownerDocument.activeElement === button
 }
 // Switching input methods can change :focus-visible without another focus event.
 function syncFocusRing(item: Topic, event: Event) {
@@ -210,11 +212,10 @@ async function focusNode(id: string) {
   pendingSearch.value = undefined
   expandPath(item)
   await nextTick()
-  if (!drawing.value?.boxes.has(id)) return false
+  if (!reveal(id, true)) return false
   active.value = id
-  reveal(id, true)
-  await nextTick(focusActive)
-  return true
+  await nextTick()
+  return active.value === id && focusActive()
 }
 const query = ref('')
 const term = computed(() => query.value.trim().toLowerCase())

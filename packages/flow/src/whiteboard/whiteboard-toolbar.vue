@@ -14,7 +14,7 @@ import {
   TypeIcon,
 } from '@dou-ui/icons'
 import { DouTooltip, ToolbarScroll } from 'dou-ui'
-import { computed, type Component } from 'vue'
+import { computed, useTemplateRef, watch, type Component } from 'vue'
 import { useFlowEditor } from '../context'
 import { pickImages } from './image'
 import { imageKey, whiteboardKeys, type WhiteboardTool } from './model'
@@ -57,9 +57,23 @@ const groups = computed(() =>
 /** Tools that go back to select after one use, unless kept with a double click. */
 const once = new Set<WhiteboardTool>(['rect', 'ellipse', 'diamond', 'sticky', 'text'])
 
+// Follow shortcuts and external changes, but keep the clicked tool under
+// the pointer for the second click of a double click.
+const toolbar = useTemplateRef<InstanceType<typeof ToolbarScroll>>('toolbar')
+let picked: WhiteboardTool | undefined
+watch(
+  state.tool,
+  (tool) => {
+    if (tool !== picked) toolbar.value?.revealSelected()
+    picked = undefined
+  },
+  { flush: 'post' },
+)
+
 // A click picks the tool for one use; a double click keeps it. Focus goes
 // back to the canvas, where the tool is used and its keys work.
 function pick(tool: WhiteboardTool, keep: boolean) {
+  picked = tool
   state.tool.value = tool
   state.locked.value = keep && once.has(tool)
   ctx.root.value?.focus({ preventScroll: true })
@@ -76,7 +90,7 @@ function insertImage() {
     class="dou-whiteboard-toolbar"
     data-flow-overlay
     :label="t.tools"
-    :active-tool="state.tool.value"
+    ref="toolbar"
   >
     <template v-for="(group, i) in groups" :key="i">
       <span v-if="i" class="dou-canvas-toolbar__divider dou-whiteboard-toolbar__divider" />

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { scrollPositionOf } from './scroll'
 
-const props = defineProps<{ label: string; activeTool?: string }>()
+defineProps<{ label: string }>()
 
 const strip = useTemplateRef<HTMLElement>('strip')
 const row = useTemplateRef<HTMLElement>('row')
@@ -37,12 +37,7 @@ function reveal(selector: string) {
 
 // Moving a pointer-focused button before pointerup can cancel the click.
 const revealFocus = () => reveal('button:focus-visible')
-// A whiteboard shortcut can change the selected tool while focus stays on the canvas.
-watch(
-  () => props.activeTool,
-  () => reveal('button[aria-pressed="true"]'),
-  { flush: 'post' },
-)
+defineExpose({ revealSelected: () => reveal('button[aria-pressed="true"]') })
 
 onMounted(() => {
   revealFocus()

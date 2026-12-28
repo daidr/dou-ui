@@ -22,6 +22,7 @@
   </style>
   <body data-dou-theme="light">
     <div id="app"></div>
+    <div id="sidebar" style="display: none; width: 8px"></div>
     <script type="module">
       import { createApp, h } from 'vue'
       import 'dou-ui/style.css'
@@ -56,6 +57,13 @@
             )
             .concat(editors),
       }).mount('#app')
+
+      let data = { id: 'leaf', label: '返程车次' }
+      for (const label of ['返程安排', '行程规划', '项目计划'])
+        data = { id: label, label, children: [data] }
+      window.sidebarMap = createApp(DouMindMap, { data, style: { height: '180px' } }).mount(
+        '#sidebar',
+      )
     </script>
   </body>
 </html>

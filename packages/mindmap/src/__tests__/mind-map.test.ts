@@ -296,11 +296,43 @@ describe('DouMindMap', () => {
     await nextTick()
     api.search('末端')
     await nextTick()
+    await resize(8)
+    await nextTick()
+    expect(api.scale).toBeLessThan(0.1)
     await resize(375)
     await nextTick()
     const end = wrapper.get<HTMLElement>('[data-id=end]').element
     expect(end.tabIndex).toBe(0)
     expectVisible(end)
+    expect(bounds(end).scale).toBe(1)
+  })
+  it('lets the user take over during a pending search resize', async () => {
+    const resize = sizedViewport(0)
+    const wrapper = setup({ data: chain(), toolbar: false })
+    const api = wrapper.vm as unknown as MindMapExpose
+    api.search('末端')
+    await nextTick()
+    await resize(80)
+    await nextTick()
+    await pan(wrapper, 10)
+    const end = wrapper.get<HTMLElement>('[data-id=end]').element
+    const moved = bounds(end)
+    await resize(375)
+    expect(bounds(end)).toEqual(moved)
+  })
+  it('reports failure when the target cannot be shown or focused', async () => {
+    const resize = sizedViewport(0)
+    const wrapper = setup({ data: chain() })
+    const api = wrapper.vm as unknown as MindMapExpose
+    expect(await api.focusNode('end')).toBe(false)
+    expect(wrapper.get('[tabindex="0"]').attributes('data-id')).toBe('root')
+    await resize(375)
+    const end = wrapper.get<HTMLElement>('[data-id=end]').element
+    const focus = vi.spyOn(end, 'focus').mockImplementationOnce(() => {})
+    expect(await api.focusNode('end')).toBe(false)
+    expect(focus).toHaveBeenCalled()
+    expect(await api.focusNode('end')).toBe(true)
+    expect(document.activeElement).toBe(end)
   })
   it('respects an empty conditional toolbar slot instead of restoring built-ins', async () => {
     const enabled = shallowRef(false)
@@ -865,6 +897,7 @@ describe('DouMindMap', () => {
     expect(wrapper.find('.is-current').exists()).toBe(false)
   })
   it('respects controlled keys and focuses a previously hidden topic', async () => {
+    sizedViewport()
     const wrapper = setup({ collapsedKeys: ['root', 'a', 'b'] })
     const map = wrapper.vm as unknown as MindMapExpose
     expect(await map.focusNode('aa')).toBe(false)

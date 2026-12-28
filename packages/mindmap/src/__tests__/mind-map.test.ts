@@ -151,6 +151,25 @@ describe('DouMindMap', () => {
       wrapper.unmount()
     },
   )
+  it('preserves keyboard zoom and reset even without room for focus padding', async () => {
+    sizedViewport(110)
+    const wrapper = setup({ data: { id: 'root', label: '主题' } })
+    const root = wrapper.get<HTMLElement>('[data-id=root]')
+    root.element.focus()
+    for (const [key, zoom] of [
+      ['0', 1],
+      ['+', 1.25],
+      ['-', 1],
+      ['=', 1.25],
+      ['0', 1],
+    ] as const) {
+      await root.trigger('keydown', { key, ctrlKey: true })
+      const { left, right, scale } = bounds(root.element)
+      expect(scale).toBe(zoom)
+      expect((left + right) / 2).toBeCloseTo(55)
+      expect(document.activeElement).toBe(root.element)
+    }
+  })
   it('keeps the focused leaf visible through keyboard zoom and reset', async () => {
     sizedViewport(375)
     const wrapper = setup({ data: chain(), layout: 'right' })

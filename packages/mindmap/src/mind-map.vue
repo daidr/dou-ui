@@ -95,6 +95,7 @@ const {
   isTitleInView,
   reveal,
   zoomTo,
+  panToFocus,
   wheel,
   drag,
   start,
@@ -190,7 +191,7 @@ function keydown(e: KeyboardEvent, item: Topic, i: number) {
       else if (key === '-') api.zoomOut()
       else if (key === '0') zoomTo(1)
       else return
-      reveal(item.node.id, false)
+      panToFocus(item.node.id)
     }
     e.preventDefault()
     return

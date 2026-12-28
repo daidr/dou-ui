@@ -306,6 +306,22 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     scale.value = z
     setMode('manual')
   }
+  // Keyboard zoom owns the scale. Pan only as far as necessary, centering
+  // the title itself when the topic and its toggle cannot fit together.
+  function panToFocus(id: string) {
+    const box = targetBox(id)
+    const title = drawing.value?.boxes.get(id)
+    if (!box || !title || !width || bottom <= inset) return
+    const z = scale.value
+    function shift(offset: number, length: number, available: number) {
+      const room = available - length * z
+      const pad = Math.min(8, room / 2)
+      return Math.max(pad - offset, Math.min(0, room - pad - offset))
+    }
+    const horizontal = box.width * z > width ? title : box
+    x.value += shift(x.value + horizontal.x * z, horizontal.width, width)
+    y.value += shift(y.value + box.y * z - inset, box.height, bottom - inset)
+  }
   function wheel(event: WheelEvent) {
     if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return
     event.preventDefault()
@@ -383,6 +399,7 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
     isTitleInView,
     reveal,
     zoomTo,
+    panToFocus,
     wheel,
     drag,
     start,

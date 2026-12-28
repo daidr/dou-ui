@@ -138,6 +138,90 @@ async function checkPan(page) {
   )
 }
 
+async function checkNarrowZoom(page) {
+  const map = page.locator('#pan')
+  const topic = map.getByRole('treeitem')
+  const width = await topic.evaluate((el) => el.offsetWidth)
+  await map.evaluate((el, w) => (el.style.width = w + 'px'), width + 10)
+  await settle(page)
+  await topic.focus()
+  for (const [key, factor] of [
+    ['0', 1],
+    ['=', 1.25],
+    ['0', 1],
+  ]) {
+    await page.keyboard.press('ControlOrMeta+' + key)
+    const rect = await topic.boundingBox()
+    const area = await map.boundingBox()
+    assert.ok(Math.abs(rect.width - width * factor) < 1)
+    assert.ok(Math.abs(rect.x + rect.width / 2 - area.x - area.width / 2) < 1)
+    assert.ok(await topic.evaluate((el) => el === document.activeElement))
+  }
+}
+
+async function checkDrag(page) {
+  const editor = page.locator('#editable')
+  await editor.scrollIntoViewIfNeeded()
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await editor.getByRole('search').getByRole('textbox').fill('项目')
+  const bar = editor.locator('.dou-flow-toolbar')
+  await bar.waitFor()
+  await settle(page)
+  const node = editor.locator('[data-node-id=hit]')
+  const area = await editor.boundingBox()
+  await page.mouse.move(area.x + 24, area.y + 300)
+  await page.mouse.down()
+  await page.mouse.move(area.x + 350, area.y + 300, { steps: 5 })
+  await bar.waitFor({ state: 'detached' })
+  const dragged = await node.boundingBox()
+  assert.ok(dragged.x >= area.x + area.width - 1, 'drag puts the result off screen')
+  await page.mouse.up()
+  await bar.waitFor({ state: 'attached' })
+  await settle(page)
+  assert.deepEqual(
+    await node.boundingBox(),
+    dragged,
+    'remounting the selection bar preserves the pan',
+  )
+}
+
+async function checkAnimatedResize(page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const editor = page.locator('#animated')
+  await editor.evaluate((el) => (el.style.minWidth = '1200px'))
+  await editor.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await settle(page)
+  const sample = await editor.evaluate(async (el) => {
+    const field = el.querySelector('input')
+    const node = el.querySelector('[data-node-id=hit]')
+    const center = () =>
+      node.getBoundingClientRect().left - el.getBoundingClientRect().left + node.offsetWidth / 2
+    const start = center()
+    field.value = '项目'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    const deadline = performance.now() + 500
+    while (center() <= start && performance.now() < deadline)
+      await new Promise(requestAnimationFrame)
+    const moving = center()
+    el.style.minWidth = '400px'
+    // Wait beyond both the original 240ms animation and a replacement.
+    const end = performance.now() + 550
+    while (performance.now() < end) await new Promise(requestAnimationFrame)
+    return { start, moving, final: center(), width: el.clientWidth, nodeWidth: node.offsetWidth }
+  })
+  assert.ok(
+    sample.moving > sample.start && sample.moving + sample.nodeWidth / 2 < sample.width,
+    JSON.stringify(sample),
+  )
+  assert.ok(
+    sample.final >= sample.nodeWidth / 2 && sample.final + sample.nodeWidth / 2 <= sample.width,
+    JSON.stringify(sample),
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+}
+
 async function checkShadow(page) {
   const state = await page.evaluate(async () => {
     const map = window.mountShadow()
@@ -405,6 +489,9 @@ try {
   await checkGroup(page)
   await checkPanels(page)
   await checkPan(page)
+  await checkNarrowZoom(page)
+  await checkDrag(page)
+  await checkAnimatedResize(page)
   await checkShadow(page)
   const touch = await browser.newPage({
     hasTouch: true,

@@ -108,6 +108,22 @@
             )
             .concat(
               editors,
+              ...['editable', 'animated'].map((id) =>
+                h(DouFlowEditor, {
+                  id,
+                  extensions: [flowKit()],
+                  readonly: id === 'animated',
+                  style: { width: '400px', height: '360px' },
+                  modelValue: {
+                    version: 1,
+                    nodes: [
+                      { id: 'start', x: -216, y: 150, width: 88, data: { label: '资料' } },
+                      { id: 'hit', x: 56, y: 150, width: 88, data: { label: '项目' } },
+                    ],
+                    edges: [],
+                  },
+                }),
+              ),
               collapsedGroup,
               h(DouFlowEditor, {
                 id: 'dynamic',

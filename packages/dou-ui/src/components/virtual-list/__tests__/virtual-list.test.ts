@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { h, nextTick } from 'vue'
+import { createFakeResizeObserver } from '../../../../../../test/resize-observer'
 import { DouVirtualList, createOffsets } from '../../../index'
 
 const items = Array.from({ length: 1000 }, (_, index) => ({ id: index, name: `第 ${index} 项` }))
@@ -11,6 +12,39 @@ const make = (props: Record<string, unknown> = {}) =>
     slots: { default: ({ item }: { item: { name: string } }) => h('span', item.name) },
     attachTo: document.body,
   })
+
+function measuredList(count = 40, overscan = 0) {
+  const ro = createFakeResizeObserver()
+  const wrapper = make({
+    items: items.slice(0, count),
+    itemSize: undefined,
+    estimateSize: 100,
+    height: 200,
+    overscan,
+  })
+  onTestFinished(() => {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+  const el = wrapper.element as HTMLElement
+  Object.defineProperties(el, {
+    // happy-dom otherwise returns a rectangle even for display:none.
+    getClientRects: { value: () => (el.hidden ? [] : [el.getBoundingClientRect()]) },
+    clientHeight: { get: () => (el.hidden ? 0 : 200) },
+    scrollHeight: { get: () => (el.hidden ? 0 : count * 100) },
+  })
+  const scroll = (top: number) => {
+    el.scrollTop = top
+    return wrapper.trigger('scroll')
+  }
+  const resize = (height: number, index?: number) => {
+    const rows = wrapper.findAll(index === undefined ? '[data-index]' : `[data-index="${index}"]`)
+    expect(rows.length).toBeGreaterThan(0)
+    const sizes = new Map(rows.map((row) => [row.element, height]))
+    ro.fire(sizes, (target) => sizes.has(target))
+  }
+  return { wrapper, el, scroll, resize, ro }
+}
 
 describe('createOffsets', () => {
   it('sums heights and finds the item at an offset', () => {
@@ -25,6 +59,94 @@ describe('createOffsets', () => {
 })
 
 describe('DouVirtualList', () => {
+  it('keeps measured heights and the first item when a panel is hidden and shown', async () => {
+    const { el, resize } = measuredList(5, 5)
+    resize(100)
+    el.hidden = true
+    resize(0)
+    await nextTick()
+    el.hidden = false
+    resize(100)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('stays at the top when every row temporarily has empty content', async () => {
+    const { el, resize } = measuredList(5, 5)
+    resize(100)
+    resize(0)
+    await nextTick()
+    expect(el.clientHeight).toBe(200)
+    resize(100)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('keeps observing the full mounted window when only the last row recovers', async () => {
+    const { wrapper, el, resize } = measuredList(6, 4)
+    resize(100)
+    resize(0)
+    await nextTick()
+    expect(wrapper.findAll('[data-index]')).toHaveLength(6)
+    resize(100, 5)
+    await nextTick()
+    expect(wrapper.get('[data-index="5"]').text()).toBe('第 5 项')
+    expect(wrapper.find('[data-index="0"]').exists()).toBe(false)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('counts fallback measurements without borderBoxSize on the current mount', async () => {
+    const { wrapper, el, scroll, ro } = measuredList(6, 4)
+    let height = 100
+    for (const row of wrapper.findAll('[data-index]')) {
+      Object.defineProperty(row.element, 'offsetHeight', {
+        get: () => (row.attributes('data-index') === '1' ? height : 100),
+      })
+    }
+    ro.fire(undefined, (target) => target.hasAttribute('data-index'))
+    await scroll(200)
+    await scroll(190)
+    height = 160
+    ro.fire(undefined, (target) => target.getAttribute('data-index') === '1')
+    expect(el.scrollTop).toBe(190)
+  })
+
+  it.each([20, 100])(
+    'checks the remounted row against its cached height (%i px)',
+    async (height) => {
+      const { wrapper, el, resize, scroll } = measuredList()
+      await scroll(900)
+      resize(100)
+      await scroll(1000)
+      expect(wrapper.find('[data-index="9"]').exists()).toBe(false)
+      await scroll(990)
+      resize(height, 9)
+      expect(el.scrollTop).toBe(890 + height)
+      resize(height + 60, 9)
+      expect(el.scrollTop).toBe(890 + height)
+    },
+  )
+
+  it('holds the next row while scrolling up into a previously unmeasured item', async () => {
+    const { el, scroll, resize } = measuredList()
+    await scroll(1000)
+    resize(100)
+    await scroll(990)
+    resize(20, 9)
+    expect(el.scrollTop).toBe(910) // Item 10 starts at 920, still 10px below the top.
+    resize(80, 9) // Subsequent expansion of the now-visible item.
+    expect(el.scrollTop).toBe(910)
+  })
+
+  it('does not replay an estimate change when a later item grows', async () => {
+    const { el, wrapper, scroll, resize } = measuredList()
+    await scroll(2050)
+    resize(100)
+    await wrapper.setProps({
+      estimateSize: (_: unknown, index: number) => (index === 10 ? 140 : 100),
+    })
+    resize(140, 21)
+    expect(el.scrollTop).toBe(2050)
+  })
+
   it('renders only the items in view plus the overscan', () => {
     const wrapper = make()
     const rendered = wrapper.findAll('.dou-virtual-list__item')

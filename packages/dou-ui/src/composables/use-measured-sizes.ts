@@ -23,6 +23,10 @@ export interface UseMeasuredSizesOptions<K> {
    * the sum of the sizes before it.
    */
   start?: (index: number) => number
+  /** Which box should trigger a remeasurement, e.g. when item padding changes. */
+  observeBox?: ResizeObserverBoxOptions
+  /** Restore a custom scroll anchor instead of shifting for each item starting above the view. */
+  onMeasure?: (el: HTMLElement, previous: ReturnType<typeof createOffsets>) => void
   /** Called right after a height change above the view shifts the scroll position. */
   onShift?: (shift: number, el: HTMLElement) => void
 }
@@ -50,13 +54,14 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   const startOf = (index: number) => options.start?.(index) ?? offsets.value.start(index)
 
   // An item can span several elements, e.g. a table row and its detail row.
-  const tracked = new Map<Element, { key: K; index: number }>()
+  // A fallback DOM measurement also counts for this mount, even without
+  // a border-box size to cache. Neither field survives a key change.
+  const tracked = new Map<Element, { key: K; index: number; measured: boolean; block?: number }>()
   const byKey = new Map<K, Set<Element>>()
   // Exact border-box heights from ResizeObserver keep virtual pads aligned
   // with rendered items down to sub-pixel layout units.
-  const elementHeights = new WeakMap<Element, number>()
   const elementHeightOf = (element: Element) => {
-    const observed = elementHeights.get(element)
+    const observed = tracked.get(element)?.block
     if (observed !== undefined) return observed
     const rect = element.getBoundingClientRect().height
     return rect > 0 ? rect : (element as HTMLElement).offsetHeight
@@ -68,11 +73,12 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
 
   /** Record new heights for `keys`, keeping the view steady above the top. */
-  function update(items: Iterable<{ key: K; index: number }>) {
+  function update(items: Iterable<{ key: K; index: number }>, firstObservation = false) {
     let shift = 0
     let changed = false
     const el = options.container()
-    const top = el ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
+    const previous = options.onMeasure ? offsets.value : undefined
+    const top = el && !previous ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
     const count = options.count()
     const seen = new Set<K>()
     for (const { key, index } of items) {
@@ -84,11 +90,15 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       if (known.has(key) && Math.abs(diff) < 0.01) continue
       known.set(key, size)
       changed = true
-      if (startOf(index) < top) shift += diff
+      if (!previous && startOf(index) < top) shift += diff
     }
-    if (!changed) return
-    version.value++
-    if (el && Math.abs(shift) >= 0.5) {
+    // Release a temporary anchor on first measurement even if a remounted
+    // row still has its cached height. No need to rebuild offsets in that case.
+    if (!changed && !firstObservation) return
+    if (changed) version.value++
+    if (el && previous) {
+      options.onMeasure?.(el, previous)
+    } else if (el && Math.abs(shift) >= 0.5) {
       touch.shiftScroll(el, shift, options.content ? options.content() : undefined)
       options.onShift?.(shift, el)
     }
@@ -98,22 +108,29 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     typeof ResizeObserver === 'undefined'
       ? undefined
       : new ResizeObserver((entries) => {
+          // A hidden panel reports zero for every item. Keep the last layout
+          // until the scroller has a box again; a visible zero-height row is valid.
+          const container = options.onMeasure && options.container()
+          if (container && !container.clientHeight && !container.getClientRects().length) return
           const items: { key: K; index: number }[] = []
+          let firstObservation = false
           for (const entry of entries) {
             const item = tracked.get(entry.target)
             if (!item) continue
+            if (container && !item.measured) firstObservation = true
+            item.measured = true
             const block = entry.borderBoxSize?.[0]?.blockSize
             if (
               typeof block === 'number' &&
               (block > 0 || entry.target.getBoundingClientRect().height === 0)
             ) {
-              elementHeights.set(entry.target, block)
+              item.block = block
             } else {
-              elementHeights.delete(entry.target)
+              item.block = undefined
             }
             items.push(item)
           }
-          if (items.length) update(items)
+          if (items.length) update(items, firstObservation)
         })
 
   /** Watch an item's element; call it from a function ref on every render. */
@@ -123,16 +140,17 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     if (item) {
       if (item.key !== key) {
         byKey.get(item.key)?.delete(element)
-        elementHeights.delete(element)
+        item.measured = false
+        item.block = undefined
         item.key = key
         add(element, key)
       }
       item.index = index
       return
     }
-    tracked.set(element, { key, index })
+    tracked.set(element, { key, index, measured: false })
     add(element, key)
-    observer?.observe(element)
+    observer?.observe(element, { box: options.observeBox })
   }
   function add(element: Element, key: K) {
     let set = byKey.get(key)
@@ -146,7 +164,6 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       if (element.isConnected) continue
       observer?.unobserve(element)
       tracked.delete(element)
-      elementHeights.delete(element)
       const set = byKey.get(item.key)
       set?.delete(element)
       // Only re-measure an item still on the page, e.g. a row whose detail closed.
@@ -157,5 +174,13 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
   onBeforeUnmount(() => observer?.disconnect())
 
-  return { offsets, sizeOf, track, prune }
+  // `known` survives unmounts and is only an estimate on the next mount.
+  function isMeasuredOnPage(key: K) {
+    const elements = byKey.get(key)
+    if (!elements?.size) return false
+    for (const element of elements) if (!tracked.get(element)?.measured) return false
+    return true
+  }
+
+  return { offsets, sizeOf, track, prune, isMeasuredOnPage }
 }

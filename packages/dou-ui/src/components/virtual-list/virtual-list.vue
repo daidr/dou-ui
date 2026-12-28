@@ -68,9 +68,9 @@ const measuredSizes = useMeasuredSizes({
   keyOf: (index) => keyOf(props.items[index]!, index),
   estimate: (index) => sizeBy(props.estimateSize, index),
   container: () => elRef.value,
-  onShift: (_shift, el) => {
-    syncScroll(el)
-  },
+  // ChatList carries the message gap as padding on each item.
+  observeBox: 'border-box',
+  onMeasure: restoreAfterMeasure,
 })
 const fixedOffsets = computed(() =>
   createOffsets(props.items.length, (index) => sizeBy(props.itemSize!, index)),
@@ -87,12 +87,17 @@ const viewport = computed(
   () => viewportSize.value || (typeof props.height === 'number' ? props.height : 0),
 )
 
-const range = computed(() => {
+const range = computed<{ from: number; to: number }>((previous) => {
   const count = props.items.length
   if (!count) return { from: 0, to: 0 }
-  const { find } = offsets.value
-  const first = find(scrollTop.value)
-  const last = find(scrollTop.value + Math.max(viewport.value, 1) - 1)
+  const { find, total } = offsets.value
+  // Keep observing every mounted row while the slots are empty. Any one
+  // of them may be the only row to regain content and trigger a resize.
+  if (!total && previous && previous.to > previous.from && previous.from < count) {
+    return { from: previous.from, to: Math.min(count, previous.to) }
+  }
+  const first = total ? find(scrollTop.value) : 0
+  const last = total ? find(scrollTop.value + Math.max(viewport.value, 1) - 1) : 0
   return {
     from: Math.max(0, first - props.overscan),
     to: Math.min(count, last + 1 + props.overscan),
@@ -126,7 +131,25 @@ function onScroll(event: Event) {
   // iOS reports positions past either end while the content bounces back
   const top = logicalTopOf(el)
   scrollTop.value = top
-  remember(el)
+  // An echo of our own scroll must not discard the exact subpixel anchor.
+  if (anchor?.top !== top) {
+    const previous = anchor
+    remember(el, top)
+    // On the way up, the leading item may still be an estimate. Hold the
+    // previously visible row until that estimate is replaced by a real size.
+    if (
+      previous &&
+      anchor &&
+      top < previous.top &&
+      previous.index > anchor.index &&
+      previous.index < props.items.length &&
+      previous.start + previous.origin < top + viewport.value &&
+      anchor.start + anchor.origin < top &&
+      !measuredSizes.isMeasuredOnPage(anchor.key)
+    ) {
+      remember(el, top, top, { index: previous.index, reason: 'estimate' })
+    }
+  }
   emit('scroll', event)
   const atEnd = top + el.clientHeight >= el.scrollHeight + pending - props.endThreshold
   if (atEnd && !reachedEnd && props.items.length) emit('endReached')
@@ -149,19 +172,106 @@ watch(
 // With measured items, items added or removed above the view keep the
 // first visible item where it was, e.g. earlier messages loaded on top,
 // also when the view is at the very top.
-let anchor: { key: VirtualListKey; offset: number } | undefined
-function remember(el: HTMLElement) {
-  if (!measured.value || !props.items.length) return (anchor = undefined)
-  const top = logicalTopOf(el)
-  const index = offsets.value.find(top)
+interface ScrollAnchor {
+  key: VirtualListKey
+  index: number
+  start: number
+  offset: number
+  top: number
+  origin: number
+  padding: number
+  pagination: boolean
+}
+let anchor: ScrollAnchor | undefined
+
+function itemOrigin(el: HTMLElement) {
+  const spacer = el.firstElementChild
+  if (!spacer) return 0
+  // ChatList adjusts the first gap with a margin. Undo any temporary iOS
+  // margin shift here because logicalTopOf already includes that shift.
+  return (Number.parseFloat(getComputedStyle(spacer).marginTop) || 0) + touch.pendingShift(el)
+}
+
+// ChatList offsets a change in the gap (item padding) with the opposite
+// change in the spacer margin. A top inset change only moves the spacer.
+function itemPadding(el: HTMLElement) {
+  const row = el.firstElementChild?.querySelector('[data-index]')
+  return row ? Number.parseFloat(getComputedStyle(row).paddingTop) || 0 : 0
+}
+
+function remember(
+  el: HTMLElement,
+  top = logicalTopOf(el),
+  target = top,
+  hold?: { index: number; reason: 'estimate' | 'pagination' },
+) {
+  if (!measured.value || !offsets.value.total) return (anchor = undefined)
+  const origin = itemOrigin(el)
+  const index = hold?.index ?? offsets.value.find(target - origin)
+  const start = offsets.value.start(index)
   anchor = {
     key: keyOf(props.items[index]!, index),
-    offset: offsets.value.start(index) - top,
+    index,
+    top,
+    origin,
+    padding: itemPadding(el),
+    pagination: hold?.reason === 'pagination',
+    start,
+    offset: start - target,
   }
 }
+
+function restoreTarget(el: HTMLElement, top: number, target: number, paginationIndex?: number) {
+  touch.shiftScroll(el, target - top)
+  const actual = logicalTopOf(el)
+  scrollTop.value = actual
+  // Keep fractions skipped by shiftScroll or rounded by the browser, but
+  // don't carry a clamped scroll target past the end of the list.
+  if (Math.abs(actual - target) >= 1) return remember(el, actual)
+  remember(
+    el,
+    actual,
+    target,
+    paginationIndex === undefined ? undefined : { index: paginationIndex, reason: 'pagination' },
+  )
+}
+
+function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
+  if (!measured.value || !props.items.length) return
+  const top = logicalTopOf(el)
+  // When every row is empty all starts coincide. There is no visible row
+  // to preserve, and find(0) would otherwise select the last one.
+  if (!previous.total || !offsets.value.total) {
+    scrollTop.value = top
+    remember(el, top)
+    return
+  }
+  const origin = itemOrigin(el)
+  const marginOnly = anchor && anchor.origin !== origin && anchor.padding === itemPadding(el)
+  const previousOrigin = !anchor || marginOnly ? origin : anchor.origin
+  // The tail of a prepended row can occupy the top gap. Keep the original
+  // message through delayed resizes while it still sits in the current gap.
+  const inTopGap = anchor?.pagination && anchor.offset <= 0 && anchor.offset + origin > 0
+  // Validate against the old layout, including the old margin when a gap
+  // changes. A changed estimate can move a row without changing its key.
+  const held =
+    anchor?.top === top &&
+    (!marginOnly || inTopGap) &&
+    anchor.index < props.items.length &&
+    anchor.start === previous.start(anchor.index) &&
+    keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
+      ? anchor
+      : undefined
+  const index = held?.index ?? previous.find(top - previousOrigin)
+  const offset = held?.offset ?? previous.start(index) - top
+  restoreTarget(el, top, offsets.value.start(index) - offset, held && inTopGap ? index : undefined)
+}
+
 function syncScroll(el: HTMLElement) {
   scrollTop.value = logicalTopOf(el)
-  remember(el)
+  // Absorbing the temporary iOS margin changes the native scrollTop, but
+  // the logical location and its exact pagination anchor can be unchanged.
+  if (anchor?.top !== scrollTop.value) remember(el, scrollTop.value)
 }
 watch(
   pendingOffset,
@@ -175,7 +285,7 @@ function targetOf(items: T[]) {
   if (!held) return undefined
   const index = items.findIndex((item, at) => keyOf(item, at) === held.key)
   if (index < 0) return undefined
-  return Math.max(0, offsets.value.start(index) - held.offset)
+  return { index, top: Math.max(0, offsets.value.start(index) - held.offset) }
 }
 // Keep the rendered window on the anchored item before DOM updates so visible
 // items stay mounted and newly prepended items do not briefly render at top.
@@ -183,7 +293,7 @@ watch(
   () => props.items,
   (items) => {
     const target = targetOf(items)
-    if (target !== undefined) scrollTop.value = target
+    if (target !== undefined) scrollTop.value = target.top
   },
 )
 watch(
@@ -196,8 +306,8 @@ watch(
       remember(el)
       return
     }
-    touch.shiftScroll(el, target - logicalTopOf(el))
-    syncScroll(el)
+    // Keep the original message when inserting history above the view.
+    restoreTarget(el, logicalTopOf(el), target.top, target.index)
   },
   { flush: 'post' },
 )
@@ -209,7 +319,9 @@ onMounted(() => {
   viewportSize.value = el.clientHeight
   remember(el)
   if (typeof ResizeObserver === 'undefined') return
-  observer.value = new ResizeObserver(() => (viewportSize.value = el.clientHeight))
+  observer.value = new ResizeObserver(() => {
+    if (el.clientHeight || el.getClientRects().length) viewportSize.value = el.clientHeight
+  })
   observer.value.observe(el)
 })
 onBeforeUnmount(() => {

@@ -70,6 +70,32 @@ describe('DouVirtualList', () => {
     expect(el.scrollTop).toBe(0)
   })
 
+  it('stays at the top when every row temporarily has empty content', async () => {
+    const { el, resize } = measuredList(5, 5)
+    resize(100)
+    resize(0)
+    await nextTick()
+    expect(el.clientHeight).toBe(200)
+    resize(100)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it.each([20, 100])(
+    'checks the remounted row against its cached height (%i px)',
+    async (height) => {
+      const { wrapper, el, resize, scroll } = measuredList()
+      await scroll(900)
+      resize(100)
+      await scroll(1000)
+      expect(wrapper.find('[data-index="9"]').exists()).toBe(false)
+      await scroll(990)
+      resize(height, 9)
+      expect(el.scrollTop).toBe(890 + height)
+      resize(height + 60, 9)
+      expect(el.scrollTop).toBe(890 + height)
+    },
+  )
+
   it('holds the next row while scrolling up into a previously unmeasured item', async () => {
     const { el, scroll, resize } = measuredList()
     await scroll(1000)

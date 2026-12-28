@@ -631,6 +631,38 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
+  it('keeps the pagination anchor through iOS scrollend and delayed image growth', async () => {
+    mockIOSScrollEnd()
+    const { wrapper, el, items, ro, scroll, spacer } = measuredChat(4)
+    await scroll(22)
+    el.dispatchEvent(touchEvent('touchstart', [{ clientY: 500 }]))
+    el.dispatchEvent(touchEvent('touchmove', [{ clientY: 520 }]))
+    await scroll(2)
+    el.dispatchEvent(touchEvent('touchend'))
+    await wrapper.setProps({ items: [...makeVirtualMsgs(-1, 1), ...items] })
+    const history = wrapper.get('[data-index="0"]').element
+    const resize = (height: number) =>
+      ro.fire(new Map([[history, height]]), (target) => target === history)
+    resize(100)
+    expect(spacer.style.marginTop).toBe('-96px')
+    el.dispatchEvent(new Event('scrollend'))
+    expect(el.scrollTop).toBe(102)
+    resize(400)
+    expect(el.scrollTop).toBe(402)
+    wrapper.unmount()
+  })
+
+  it('uses the new origin after a separate top padding change', async () => {
+    const { wrapper, el, spacer, resize, scroll } = measuredChat(24)
+    resize(100)
+    await scroll(212)
+    spacer.style.marginTop = '4px'
+    await nextTick()
+    resize(160)
+    expect(el.scrollTop).toBe(272)
+    wrapper.unmount()
+  })
+
   it('uses the previous margin when the message gap and spacer margin change together', async () => {
     const { wrapper, el, spacer, ro, scroll } = measuredChat(4)
     const first = wrapper.get('[data-index="0"]').element as HTMLElement

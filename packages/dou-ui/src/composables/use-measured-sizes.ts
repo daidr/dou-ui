@@ -72,7 +72,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
 
   /** Record new heights for `keys`, keeping the view steady above the top. */
-  function update(items: Iterable<{ key: K; index: number }>) {
+  function update(items: Iterable<{ key: K; index: number }>, firstObservation = false) {
     let shift = 0
     let changed = false
     const el = options.container()
@@ -91,8 +91,10 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       changed = true
       if (!previous && startOf(index) < top) shift += diff
     }
-    if (!changed) return
-    version.value++
+    // Release a temporary anchor on first measurement even if a remounted
+    // row still has its cached height. No need to rebuild offsets in that case.
+    if (!changed && !firstObservation) return
+    if (changed) version.value++
     if (el && previous) {
       options.onMeasure?.(el, previous)
     } else if (el && Math.abs(shift) >= 0.5) {
@@ -110,9 +112,11 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
           const container = options.onMeasure && options.container()
           if (container && !container.clientHeight && !container.getClientRects().length) return
           const items: { key: K; index: number }[] = []
+          let firstObservation = false
           for (const entry of entries) {
             const item = tracked.get(entry.target)
             if (!item) continue
+            if (container && !elementHeights.has(entry.target)) firstObservation = true
             const block = entry.borderBoxSize?.[0]?.blockSize
             if (
               typeof block === 'number' &&
@@ -124,7 +128,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
             }
             items.push(item)
           }
-          if (items.length) update(items)
+          if (items.length) update(items, firstObservation)
         })
 
   /** Watch an item's element; call it from a function ref on every render. */
@@ -168,5 +172,13 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
   }
   onBeforeUnmount(() => observer?.disconnect())
 
-  return { offsets, sizeOf, track, prune, isMeasured: (key: K) => known.has(key) }
+  // `known` survives unmounts and is only an estimate on the next mount.
+  function isMeasuredOnPage(key: K) {
+    const elements = byKey.get(key)
+    if (!elements?.size) return false
+    for (const element of elements) if (!elementHeights.has(element)) return false
+    return true
+  }
+
+  return { offsets, sizeOf, track, prune, isMeasuredOnPage }
 }

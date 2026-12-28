@@ -98,6 +98,8 @@
       & > .dou-dialog-box__content {
         grid-column: 1 / -1;
         margin-top: 0;
+        /* Keep the title and prompt field in place when a wide message scrolls. */
+        overflow-x: auto;
 
         & > :focus-visible {
           outline-offset: -2px;

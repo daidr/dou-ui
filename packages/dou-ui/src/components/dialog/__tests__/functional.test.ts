@@ -1,6 +1,7 @@
-import { createApp, defineComponent, h, nextTick } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, createCommentVNode, defineComponent, h, nextTick, ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DouUI, dialog, en, useDialog } from '../../../index'
+import type { VNodeChild } from 'vue'
 import type { DialogApi } from '../../../index'
 
 afterEach(() => {
@@ -56,6 +57,42 @@ describe('dialog', () => {
     expect(document.activeElement).toBe(panel()!.querySelector('input'))
     answer.close()
     expect(await answer).toBeNull()
+  })
+
+  it('keeps the title padded when the renderer returns only empty nodes', async () => {
+    const content = vi.fn<() => VNodeChild>(() => [null, false, ' ', createCommentVNode()])
+    const answer = dialog.confirm({ title: '确认发布？', content, bodyPadding: 'none' })
+    await settle()
+    expect(content).toHaveBeenCalledTimes(1)
+    expect(panel()!.classList.contains('dou-dialog--body-padding-none')).toBe(false)
+    expect(panel()!.querySelector('.dou-dialog-box__content')).toBeNull()
+    expect(panel()!.hasAttribute('aria-describedby')).toBe(false)
+    answer.close()
+  })
+
+  it('uses a single render result for both the layout and the reactive message', async () => {
+    const count = ref<number | null>(null)
+    const content = vi.fn<() => VNodeChild>(() => count.value)
+    const answer = dialog.prompt({ content, bodyPadding: 'none' })
+    await settle()
+    const box = panel()!
+    const input = box.querySelector('input')!
+    const modifier = 'dou-dialog--body-padding-none'
+    expect(content).toHaveBeenCalledTimes(1)
+    expect(box.classList.contains(modifier)).toBe(false)
+    count.value = 0
+    await settle()
+    expect(content).toHaveBeenCalledTimes(2)
+    expect(box.classList.contains(modifier)).toBe(true)
+    expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toBe('0')
+    count.value = null
+    await settle()
+    expect(content).toHaveBeenCalledTimes(3)
+    expect(box.classList.contains(modifier)).toBe(false)
+    expect(box.querySelector('.is-flush, .dou-dialog-box__content')).toBeNull()
+    expect(box.hasAttribute('aria-describedby')).toBe(false)
+    expect(document.activeElement).toBe(input)
+    answer.close()
   })
 
   it('confirm resolves true on OK and labels an alertdialog', async () => {

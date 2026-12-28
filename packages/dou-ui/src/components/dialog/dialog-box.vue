@@ -2,6 +2,7 @@
 import { computed, ref, useId } from 'vue'
 import { isComposing } from '../../utils/keyboard'
 import { useNamespace } from '../../utils/namespace'
+import { rendersSomething, SlotNodes } from '../../utils/slot'
 import { toneIcon } from '../../utils/tone-icons'
 import { DouButton } from '../button'
 import { useLocale } from '../config-provider/use-config'
@@ -38,14 +39,20 @@ const invalid = ref(false)
 const error = ref('')
 
 const kind = computed(() => props.options.kind)
-const flush = computed(() => props.options.bodyPadding === 'none' && !!props.options.content)
+// Measure and display the same result, including when a reactive message disappears.
+const renderedContent = computed(() => {
+  const { content } = props.options
+  return typeof content === 'function' ? content() : content
+})
+const hasContent = computed(() =>
+  props.options.bodyPadding === 'none'
+    ? rendersSomething(renderedContent.value)
+    : !!props.options.content,
+)
+const flush = computed(() => props.options.bodyPadding === 'none' && hasContent.value)
 const tone = computed(() => props.options.tone)
 const danger = computed(() => tone.value === 'danger')
 const Icon = () => (tone.value && tone.value !== 'neutral' ? toneIcon(tone.value) : null)
-const Content = () => {
-  const { content } = props.options
-  return typeof content === 'function' ? content() : content
-}
 
 let settled = false
 function settle(confirmed: boolean) {
@@ -112,7 +119,7 @@ props.controller.close = () => {
     :before-close="beforeClose"
     :role="kind === 'prompt' ? 'dialog' : 'alertdialog'"
     :aria-labelledby="options.title ? `${id}-title` : undefined"
-    :aria-describedby="options.content ? `${id}-content` : undefined"
+    :aria-describedby="hasContent ? `${id}-content` : undefined"
     @closed="emit('closed')"
   >
     <div :class="[ns.e('main'), ns.is('flush', flush)]">
@@ -127,8 +134,8 @@ props.controller.close = () => {
         >
           {{ options.title }}
         </div>
-        <div v-if="options.content" :id="`${id}-content`" :class="ns.e('content')">
-          <Content />
+        <div v-if="hasContent" :id="`${id}-content`" :class="ns.e('content')">
+          <SlotNodes :nodes="renderedContent" />
         </div>
         <div v-if="kind === 'prompt'" :class="ns.e('field')">
           <DouInput

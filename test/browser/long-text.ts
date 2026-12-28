@@ -36,6 +36,24 @@ const answered = ref<string | number>()
 createApp({
   setup() {
     const open = ref(true)
+    if (scene === 'wide') {
+      const title = '文件列表'
+      const content = () =>
+        h('table', { style: { minWidth: '640px', height: '120px' } }, [
+          h('tbody', [
+            h('tr', [
+              h('td', [h(DouButton, () => '首列')]),
+              h('td', file),
+              h('td', { style: { textAlign: 'right' } }, [h(DouButton, () => '末列')]),
+            ]),
+          ]),
+        ])
+      if (params.has('prompt')) {
+        void dialog.prompt({ title, content, bodyPadding: 'none' })
+        return () => null
+      }
+      return () => h(DouDialog, { title, open: true, bodyPadding: 'none' }, content)
+    }
     if (scene === 'message')
       return () =>
         h(DouChatMessage, {

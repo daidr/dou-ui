@@ -126,11 +126,12 @@
   }
 
   .dou-dialog--body-padding-none {
-    /* Keep edge-to-edge content inside the rounded panel without adding a scroll container. */
+    /* The panel clips the corners; only the body scrolls sideways for wide content. */
     overflow: clip;
 
     & > .dou-dialog__body {
       padding: 0;
+      overflow-x: auto;
 
       & > :focus-visible {
         outline-offset: -2px;

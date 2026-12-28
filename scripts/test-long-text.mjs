@@ -88,6 +88,48 @@ async function checkDialogPadding(page, scene) {
   )
 }
 
+function visibleInPanel(el) {
+  const box = el.getBoundingClientRect()
+  const panel = el.closest('.dou-dialog__panel').getBoundingClientRect()
+  return box.left >= panel.left && box.right <= panel.right
+}
+
+async function checkWideDialog(page, url) {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  const first = page.getByRole('button', { name: '首列' })
+  const last = page.getByRole('button', { name: '末列' })
+  const heading = page.getByRole('heading')
+  const before = await heading.boundingBox()
+  await first.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await last.evaluate((el) => el === document.activeElement))
+  assert.ok(await last.evaluate(visibleInPanel), 'Tab brings the last column into view')
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await first.evaluate(visibleInPanel))
+  assert.ok(!(await last.evaluate(visibleInPanel)))
+
+  const cdp = await page.context().newCDPSession(page)
+  const table = await page.locator('table').boundingBox()
+  const y = table.y + table.height / 2
+  const touch = (type, x) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y }] : [] })
+  for (let i = 0; i < 2; i++) {
+    await touch('touchStart', 305)
+    for (let x = 265; x >= 25; x -= 40) await touch('touchMove', x)
+    await touch('touchEnd')
+  }
+  await cdp.detach()
+  await page.waitForFunction(visibleInPanel, await last.elementHandle(), { timeout: 3000 })
+  assert.deepEqual(await heading.boundingBox(), before, 'only the contents move horizontally')
+
+  await page.setViewportSize({ width: 360, height: 140 })
+  assert.ok(await page.locator('.dou-dialog').evaluate((el) => el.scrollHeight > el.clientHeight))
+  assert.ok(
+    await page.locator('.dou-dialog__body').evaluate((el) => el.scrollHeight === el.clientHeight),
+  )
+}
+
 let browser
 try {
   await server.listen()
@@ -201,6 +243,10 @@ try {
     }
     await page.keyboard.press('Escape')
     await title.waitFor({ state: 'hidden' })
+    process.stdout.write(`PASS ${scene}\n`)
+  }
+  for (const scene of ['wide', 'wide&prompt']) {
+    await checkWideDialog(page, url + scene)
     process.stdout.write(`PASS ${scene}\n`)
   }
   assert.deepEqual(errors, [])

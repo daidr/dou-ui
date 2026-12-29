@@ -87,15 +87,10 @@ const viewport = computed(
   () => viewportSize.value || (typeof props.height === 'number' ? props.height : 0),
 )
 
-const range = computed<{ from: number; to: number }>((previous) => {
+const range = computed(() => {
   const count = props.items.length
   if (!count) return { from: 0, to: 0 }
   const { find, total } = offsets.value
-  // Keep observing every mounted row while the slots are empty. Any one
-  // of them may be the only row to regain content and trigger a resize.
-  if (!total && previous && previous.to > previous.from && previous.from < count) {
-    return { from: previous.from, to: Math.min(count, previous.to) }
-  }
   const first = total ? find(scrollTop.value) : 0
   const last = total ? find(scrollTop.value + Math.max(viewport.value, 1) - 1) : 0
   return {
@@ -108,10 +103,22 @@ const keyOf = (item: T, index: number) => virtualItemKey(props.itemKey, item, in
 
 const visible = computed(() => {
   const { from, to } = range.value
-  return props.items.slice(from, to).map((item, offset) => {
+  const entries = props.items.slice(from, to).map((item, offset) => {
     const index = from + offset
     return { item, index, key: keyOf(item, index) }
   })
+  // Without a scroll range, observe two bounded windows: the initial rows
+  // above and a matching tail in case it collapsed first. The measurement
+  // cache can contain the entire list after a run of empty rows.
+  if (measured.value && !offsets.value.total) {
+    const tail = Math.max(to, props.items.length - to)
+    for (let index = tail; index < props.items.length; index++) {
+      const item = props.items[index]!
+      const key = keyOf(item, index)
+      if (measuredSizes.wasTracked(key)) entries.push({ item, index, key })
+    }
+  }
+  return entries
 })
 const spacerBefore = computed(() => offsets.value.start(range.value.from))
 const spacerAfter = computed(() =>
@@ -172,6 +179,11 @@ watch(
 // With measured items, items added or removed above the view keep the
 // first visible item where it was, e.g. earlier messages loaded on top,
 // also when the view is at the very top.
+interface AnchorHold {
+  index: number
+  reason: 'estimate' | 'pagination'
+}
+
 interface ScrollAnchor {
   key: VirtualListKey
   index: number
@@ -180,7 +192,7 @@ interface ScrollAnchor {
   top: number
   origin: number
   padding: number
-  pagination: boolean
+  reason?: AnchorHold['reason']
 }
 let anchor: ScrollAnchor | undefined
 
@@ -199,12 +211,7 @@ function itemPadding(el: HTMLElement) {
   return row ? Number.parseFloat(getComputedStyle(row).paddingTop) || 0 : 0
 }
 
-function remember(
-  el: HTMLElement,
-  top = logicalTopOf(el),
-  target = top,
-  hold?: { index: number; reason: 'estimate' | 'pagination' },
-) {
+function remember(el: HTMLElement, top = logicalTopOf(el), target = top, hold?: AnchorHold) {
   if (!measured.value || !offsets.value.total) return (anchor = undefined)
   const origin = itemOrigin(el)
   const index = hold?.index ?? offsets.value.find(target - origin)
@@ -215,25 +222,20 @@ function remember(
     top,
     origin,
     padding: itemPadding(el),
-    pagination: hold?.reason === 'pagination',
+    reason: hold?.reason,
     start,
     offset: start - target,
   }
 }
 
-function restoreTarget(el: HTMLElement, top: number, target: number, paginationIndex?: number) {
+function restoreTarget(el: HTMLElement, top: number, target: number, hold?: AnchorHold) {
   touch.shiftScroll(el, target - top)
   const actual = logicalTopOf(el)
   scrollTop.value = actual
   // Keep fractions skipped by shiftScroll or rounded by the browser, but
   // don't carry a clamped scroll target past the end of the list.
   if (Math.abs(actual - target) >= 1) return remember(el, actual)
-  remember(
-    el,
-    actual,
-    target,
-    paginationIndex === undefined ? undefined : { index: paginationIndex, reason: 'pagination' },
-  )
+  remember(el, actual, target, hold)
 }
 
 function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof createOffsets>) {
@@ -251,12 +253,13 @@ function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof create
   const previousOrigin = !anchor || marginOnly ? origin : anchor.origin
   // The tail of a prepended row can occupy the top gap. Keep the original
   // message through delayed resizes while it still sits in the current gap.
-  const inTopGap = anchor?.pagination && anchor.offset <= 0 && anchor.offset + origin > 0
+  const inTopGap =
+    anchor?.reason === 'pagination' && anchor.offset <= 0 && anchor.offset + origin > 0
   // Validate against the old layout, including the old margin when a gap
   // changes. A changed estimate can move a row without changing its key.
   const held =
     anchor?.top === top &&
-    (!marginOnly || inTopGap) &&
+    (!marginOnly || inTopGap || previous.find(top - origin) === anchor.index) &&
     anchor.index < props.items.length &&
     anchor.start === previous.start(anchor.index) &&
     keyOf(props.items[anchor.index]!, anchor.index) === anchor.key
@@ -264,7 +267,23 @@ function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof create
       : undefined
   const index = held?.index ?? previous.find(top - previousOrigin)
   const offset = held?.offset ?? previous.start(index) - top
-  restoreTarget(el, top, offsets.value.start(index) - offset, held && inTopGap ? index : undefined)
+  const target = offsets.value.start(index) - offset
+  // A later inset increase can put the prepended row back into the gap.
+  // Retain pagination while the original message is still the reading anchor.
+  let hold: AnchorHold | undefined
+  if (
+    held?.reason === 'pagination' &&
+    (inTopGap || offsets.value.find(target - origin) === index)
+  ) {
+    hold = { index, reason: 'pagination' }
+  } else if (held?.reason === 'estimate') {
+    // Another row can report a size before the newly mounted leading row.
+    const leading = previous.find(top - previousOrigin)
+    if (leading < index && !measuredSizes.isMeasuredOnPage(keyOf(props.items[leading]!, leading))) {
+      hold = { index, reason: 'estimate' }
+    }
+  }
+  restoreTarget(el, top, target, hold)
 }
 
 function syncScroll(el: HTMLElement) {
@@ -285,7 +304,13 @@ function targetOf(items: T[]) {
   if (!held) return undefined
   const index = items.findIndex((item, at) => keyOf(item, at) === held.key)
   if (index < 0) return undefined
-  return { index, top: Math.max(0, offsets.value.start(index) - held.offset) }
+  // An append can arrive between scrolling up and measuring the leading
+  // row. Preserve that temporary hold without turning it into pagination.
+  const reason: AnchorHold['reason'] | undefined = index > held.index ? 'pagination' : held.reason
+  return {
+    top: Math.max(0, offsets.value.start(index) - held.offset),
+    hold: reason && { index, reason },
+  }
 }
 // Keep the rendered window on the anchored item before DOM updates so visible
 // items stay mounted and newly prepended items do not briefly render at top.
@@ -306,8 +331,7 @@ watch(
       remember(el)
       return
     }
-    // Keep the original message when inserting history above the view.
-    restoreTarget(el, logicalTopOf(el), target.top, target.index)
+    restoreTarget(el, logicalTopOf(el), target.top, target.hold)
   },
   { flush: 'post' },
 )

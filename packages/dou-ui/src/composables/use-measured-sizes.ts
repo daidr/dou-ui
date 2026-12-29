@@ -182,5 +182,8 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     return true
   }
 
-  return { offsets, sizeOf, track, prune, isMeasuredOnPage }
+  // Retain the measurement window by key, including rows pruned from the DOM.
+  const wasTracked = (key: K) => known.has(key) || byKey.has(key)
+
+  return { offsets, sizeOf, track, prune, isMeasuredOnPage, wasTracked }
 }

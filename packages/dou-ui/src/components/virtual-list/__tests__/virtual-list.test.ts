@@ -13,12 +13,12 @@ const make = (props: Record<string, unknown> = {}) =>
     attachTo: document.body,
   })
 
-function measuredList(count = 40, overscan = 0) {
+function measuredList(count = 40, overscan = 0, estimateSize = 100) {
   const ro = createFakeResizeObserver()
   const wrapper = make({
     items: items.slice(0, count),
     itemSize: undefined,
-    estimateSize: 100,
+    estimateSize,
     height: 200,
     overscan,
   })
@@ -93,6 +93,47 @@ describe('DouVirtualList', () => {
     expect(el.scrollTop).toBe(0)
   })
 
+  it('remeasures a previously unmounted tail when the rows empty in stages', async () => {
+    const { wrapper, el, resize, ro } = measuredList(7, 4, 40)
+    const rows = wrapper.findAll('[data-index]')
+    expect(rows).toHaveLength(7)
+    const sizes = new Map(rows.map((row, index) => [row.element, index < 2 ? 100 : 0]))
+    ro.fire(sizes, (target) => sizes.has(target))
+    await nextTick()
+    expect(wrapper.find('[data-index="6"]').exists()).toBe(false)
+    resize(0)
+    await nextTick()
+    expect(wrapper.findAll('[data-index]')).toHaveLength(7)
+    resize(100, 6)
+    await nextTick()
+    expect(wrapper.get('[data-index="6"]').text()).toBe('第 6 项')
+    expect(wrapper.find('[data-index="0"]').exists()).toBe(false)
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('does not mount the entire list for an unmeasured zero estimate', async () => {
+    const { wrapper, resize } = measuredList(1000, 4, 0)
+    resize(0)
+    await nextTick()
+    expect(wrapper.findAll('[data-index]')).toHaveLength(5)
+  })
+
+  it('bounds the mounted rows as a long list of positive estimates measures empty', async () => {
+    const { wrapper, resize } = measuredList(1000, 4, 40)
+    const seen = new Set<string>()
+    for (let pass = 0; pass < 120 && seen.size < 1000; pass++) {
+      for (const row of wrapper.findAll('[data-index]')) seen.add(row.attributes('data-index')!)
+      resize(0)
+      await nextTick()
+      expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+    }
+    expect(seen.size).toBe(1000)
+    resize(100, 999)
+    await nextTick()
+    expect(wrapper.get('[data-index="999"]').text()).toBe('第 999 项')
+    expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+  })
+
   it('counts fallback measurements without borderBoxSize on the current mount', async () => {
     const { wrapper, el, scroll, ro } = measuredList(6, 4)
     let height = 100
@@ -135,6 +176,22 @@ describe('DouVirtualList', () => {
     resize(80, 9) // Subsequent expansion of the now-visible item.
     expect(el.scrollTop).toBe(910)
   })
+
+  it.each([false, true])(
+    'holds the previous row across an append before measuring the leading row (other resize: %s)',
+    async (otherResize) => {
+      const { wrapper, el, scroll, resize } = measuredList()
+      await scroll(1000)
+      resize(100)
+      await scroll(990)
+      await wrapper.setProps({ items: items.slice(0, 41) })
+      if (otherResize) resize(120, 11)
+      resize(20, 9)
+      expect(el.scrollTop).toBe(910)
+      resize(80, 9)
+      expect(el.scrollTop).toBe(910)
+    },
+  )
 
   it('does not replay an estimate change when a later item grows', async () => {
     const { el, wrapper, scroll, resize } = measuredList()

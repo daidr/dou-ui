@@ -1,6 +1,6 @@
 {
   "name": "@dou-ui/mindmap",
-  "version": "0.1.0-alpha.39",
+  "version": "0.1.0-alpha.40",
   "description": "DouUI 的思维导图：从有序主题树自动排版，支持折叠与搜索",
   "keywords": [
     "vue",

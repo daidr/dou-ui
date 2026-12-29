@@ -222,6 +222,9 @@ export function useViewport(visible: Ref<Topic[]>, active: Ref<string>) {
       // Keyboard zoom may deliberately leave a title taller than the view.
       // Keep following it at that scale until the user pans or navigates.
       if (keyboardTarget === active.value) {
+        // A narrow sidebar may need a temporary pan. Project subsequent
+        // sizes from the pre-pan position until the next user action.
+        if (resized) resizeOrigin = anchor
         panToFocus(active.value)
         return
       }

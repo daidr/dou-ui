@@ -170,6 +170,32 @@ describe('DouMindMap', () => {
       expect(document.activeElement).toBe(root.element)
     }
   })
+  it.each(['restore', 'pan', 'navigate'])(
+    'restores the keyboard zoom position after a temporary shrink unless overridden: %s',
+    async (action) => {
+      const resize = sizedViewport(1000)
+      const wrapper = setup({ data: chain(), layout: 'right' })
+      await wrapper.get('[data-id=root]').trigger('keydown', { key: 'End' })
+      await nextTick()
+      const leaf = wrapper.get<HTMLElement>('[data-id=end]')
+      await leaf.trigger('keydown', { key: '0', ctrlKey: true })
+      const positions = () =>
+        wrapper.findAll<HTMLElement>('[role=treeitem]').map((item) => bounds(item.element))
+      const original = positions()
+      await resize(140)
+      expectVisible(leaf.element)
+      if (action === 'pan') await pan(wrapper, -12)
+      if (action === 'navigate') {
+        await leaf.trigger('keydown', { key: 'Home' })
+        await nextTick()
+      }
+      const expected = action === 'restore' ? original : positions()
+      const focused = action === 'navigate' ? wrapper.get('[data-id=root]').element : leaf.element
+      await resize(1000)
+      expect(positions()).toEqual(expected)
+      expect(document.activeElement).toBe(focused)
+    },
+  )
   it('keeps an oversized keyboard target in view across resizes until a manual pan', async () => {
     const resize = sizedViewport(800, 140)
     const wrapper = setup({ data: chain(), layout: 'right' })

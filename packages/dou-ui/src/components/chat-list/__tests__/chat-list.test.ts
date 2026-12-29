@@ -631,18 +631,41 @@ describe('DouChatList', () => {
     wrapper.unmount()
   })
 
-  it('keeps the pagination anchor in the top gap after a separate padding change', async () => {
-    const { wrapper, el, items, ro, spacer } = measuredChat(24)
-    await wrapper.setProps({ items: [...makeVirtualMsgs(-1, 1), ...items] })
-    const history = wrapper.get('[data-index="0"]').element
-    const resize = (height: number) =>
-      ro.fire(new Map([[history, height]]), (target) => target === history)
-    resize(100)
-    expect(el.scrollTop).toBe(100)
-    spacer.style.marginTop = '4px'
+  it.each([
+    { before: 24, after: 4, top: 0 },
+    { before: 4, after: 24, top: 8 },
+  ])(
+    'keeps the pagination anchor when the margin changes from $before to $after',
+    async ({ before, after, top }) => {
+      const { wrapper, el, items, ro, spacer, scroll } = measuredChat(before)
+      await scroll(top)
+      await wrapper.setProps({ items: [...makeVirtualMsgs(-1, 1), ...items] })
+      const history = wrapper.get('[data-index="0"]').element
+      const resize = (height: number) =>
+        ro.fire(new Map([[history, height]]), (target) => target === history)
+      resize(100)
+      expect(el.scrollTop).toBe(100 + top)
+      spacer.style.marginTop = `${after}px`
+      await nextTick()
+      resize(400)
+      expect(el.scrollTop).toBe(400 + top)
+      await scroll(350)
+      resize(460)
+      expect(el.scrollTop).toBe(350)
+      wrapper.unmount()
+    },
+  )
+
+  it('does not treat an append as pagination when the top padding grows', async () => {
+    const { wrapper, el, items, ro, spacer, scroll } = measuredChat(4)
+    await scroll(108)
+    await wrapper.setProps({ items: [...items, ...makeVirtualMsgs(20, 1)] })
+    spacer.style.marginTop = '24px'
     await nextTick()
-    resize(400)
-    expect(el.scrollTop).toBe(400)
+    // The first row is now partially visible and can expand in place.
+    const first = wrapper.get('[data-index="0"]').element
+    ro.fire(new Map([[first, 400]]), (target) => target === first)
+    expect(el.scrollTop).toBe(108)
     wrapper.unmount()
   })
 

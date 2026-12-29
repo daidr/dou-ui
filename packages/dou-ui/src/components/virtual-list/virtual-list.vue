@@ -101,22 +101,41 @@ const range = computed(() => {
 
 const keyOf = (item: T, index: number) => virtualItemKey(props.itemKey, item, index)
 
+function entryAt(index: number) {
+  const item = props.items[index]!
+  return { item, index, key: keyOf(item, index) }
+}
+
 const visible = computed(() => {
   const { from, to } = range.value
-  const entries = props.items.slice(from, to).map((item, offset) => {
-    const index = from + offset
-    return { item, index, key: keyOf(item, index) }
-  })
-  // Without a scroll range, observe two bounded windows: the initial rows
-  // above and a matching tail in case it collapsed first. The measurement
-  // cache can contain the entire list after a run of empty rows.
-  if (measured.value && !offsets.value.total) {
-    const tail = Math.max(to, props.items.length - to)
-    for (let index = tail; index < props.items.length; index++) {
-      const item = props.items[index]!
-      const key = keyOf(item, index)
-      if (measuredSizes.wasTracked(key)) entries.push({ item, index, key })
+  const { total, start, find } = offsets.value
+  if (measured.value && !total) {
+    // Keep the actual mounted window, not the full history of zero heights.
+    // Either end may also recover on its own after disappearing earlier.
+    const indices = new Set(measuredSizes.mountedIndices().filter((i) => i < props.items.length))
+    for (let i = 0; i < to; i++) {
+      indices.add(i)
+      const tail = props.items.length - 1 - i
+      if (measuredSizes.wasTracked(keyOf(props.items[tail]!, tail))) indices.add(tail)
     }
+    const ordered = [...indices]
+    ordered.sort((a, b) => a - b)
+    return ordered.map(entryAt)
+  }
+  const entries = []
+  let empty = 0
+  for (let index = from; index < to; index++) {
+    // A single viewport may span thousands of consecutive empty items.
+    // Probe the start of the run, then jump to the next occupied offset.
+    if (measured.value && start(index + 1) === start(index)) {
+      if (++empty > props.overscan) {
+        index = Math.min(to - 1, find(start(index)))
+        empty = 0
+      }
+    } else {
+      empty = 0
+    }
+    entries.push(entryAt(index))
   }
   return entries
 })

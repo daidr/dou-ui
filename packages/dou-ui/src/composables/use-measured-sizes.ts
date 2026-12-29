@@ -80,6 +80,7 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     const previous = options.onMeasure ? offsets.value : undefined
     const top = el && !previous ? Math.max(0, scrollPositionOf(el).top + touch.pendingShift(el)) : 0
     const count = options.count()
+    let firstRestored = count
     const seen = new Set<K>()
     for (const { key, index } of items) {
       if (index < 0 || index >= count || seen.has(key)) continue
@@ -90,11 +91,19 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
       if (known.has(key) && Math.abs(diff) < 0.01) continue
       known.set(key, size)
       changed = true
+      if (previous?.total === 0 && size > 0) firstRestored = Math.min(firstRestored, index)
       if (!previous && startOf(index) < top) shift += diff
     }
     // Release a temporary anchor on first measurement even if a remounted
     // row still has its cached height. No need to rebuild offsets in that case.
     if (!changed && !firstObservation) return
+    // After a collapse, an unmounted zero below the first restored row is
+    // stale. Use estimates again so the next viewport is measured in order.
+    // Keep the empty prefix: only the last row may have regained content.
+    for (let index = firstRestored + 1; index < count; index++) {
+      const key = options.keyOf(index)
+      if (known.get(key) === 0 && !byKey.has(key)) known.delete(key)
+    }
     if (changed) version.value++
     if (el && previous) {
       options.onMeasure?.(el, previous)
@@ -182,8 +191,9 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     return true
   }
 
-  // Retain the measurement window by key, including rows pruned from the DOM.
+  // Unlike the measurement cache, tracked only contains the current DOM window.
+  const mountedIndices = () => Array.from(tracked.values(), (item) => item.index)
   const wasTracked = (key: K) => known.has(key) || byKey.has(key)
 
-  return { offsets, sizeOf, track, prune, isMeasuredOnPage, wasTracked }
+  return { offsets, sizeOf, track, prune, isMeasuredOnPage, mountedIndices, wasTracked }
 }

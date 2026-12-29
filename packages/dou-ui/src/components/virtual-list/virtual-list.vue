@@ -101,24 +101,55 @@ const range = computed(() => {
 
 const keyOf = (item: T, index: number) => virtualItemKey(props.itemKey, item, index)
 
+function entryAt(index: number) {
+  const item = props.items[index]!
+  return { item, index, key: keyOf(item, index) }
+}
+
+// Snapshot the window once on collapse. The moving head/tail probes below
+// must not become part of it when the item count changes.
+let emptyWindow: number[] = []
 const visible = computed(() => {
   const { from, to } = range.value
-  const entries = props.items.slice(from, to).map((item, offset) => {
-    const index = from + offset
-    return { item, index, key: keyOf(item, index) }
-  })
-  // Without a scroll range, observe two bounded windows: the initial rows
-  // above and a matching tail in case it collapsed first. The measurement
-  // cache can contain the entire list after a run of empty rows.
-  if (measured.value && !offsets.value.total) {
-    const tail = Math.max(to, props.items.length - to)
-    for (let index = tail; index < props.items.length; index++) {
-      const item = props.items[index]!
-      const key = keyOf(item, index)
-      if (measuredSizes.wasTracked(key)) entries.push({ item, index, key })
+  const { total, start, find } = offsets.value
+  if (measured.value && !total) {
+    // Keep the actual mounted window, not the full history of zero heights.
+    // Either end may also recover on its own after disappearing earlier.
+    const indices = new Set(emptyWindow)
+    for (let i = 0; i < to; i++) {
+      indices.add(i)
+      const tail = props.items.length - 1 - i
+      if (measuredSizes.wasTracked(keyOf(props.items[tail]!, tail))) indices.add(tail)
     }
+    const ordered = [...indices]
+    ordered.sort((a, b) => a - b)
+    return ordered.map(entryAt)
   }
-  return entries
+  const indices: number[] = []
+  const probes: number[] = []
+  let capacity = 0
+  for (let index = from; index < to;) {
+    if (!measured.value || start(index + 1) !== start(index)) {
+      indices.push(index++)
+      continue
+    }
+    // Keep short gaps observable. A large gap can span thousands of cached
+    // zeros: reserve space for every occupied row and probe the gap in order.
+    if (!capacity) {
+      const estimate = sizeBy(props.estimateSize, from)
+      const rows = estimate > 0 ? Math.ceil(viewport.value / estimate) : 1
+      capacity = Math.max(1, rows + 2 * props.overscan, measuredSizes.mountedIndices().length)
+    }
+    const end = start(index) === total ? to : Math.max(index + 1, Math.min(to, find(start(index))))
+    while (index < end && probes.length < capacity) probes.push(index++)
+    index = end
+  }
+  if (probes.length) {
+    const limit = Math.max(1, capacity - indices.length)
+    for (const probe of probes.slice(0, limit)) indices.push(probe)
+    indices.sort((a, b) => a - b)
+  }
+  return indices.map(entryAt)
 })
 const spacerBefore = computed(() => offsets.value.start(range.value.from))
 const spacerAfter = computed(() =>
@@ -167,6 +198,7 @@ watch(
   () => props.items.length,
   (length) => {
     reachedEnd = false
+    emptyWindow = emptyWindow.filter((index) => index < length)
     if (!length) {
       touch.clearShift(elRef.value)
       anchor = undefined
@@ -244,6 +276,8 @@ function restoreAfterMeasure(el: HTMLElement, previous: ReturnType<typeof create
   // When every row is empty all starts coincide. There is no visible row
   // to preserve, and find(0) would otherwise select the last one.
   if (!previous.total || !offsets.value.total) {
+    if (previous.total) emptyWindow = measuredSizes.mountedIndices()
+    else if (offsets.value.total) emptyWindow = []
     scrollTop.value = top
     remember(el, top)
     return

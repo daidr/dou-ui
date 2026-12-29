@@ -46,6 +46,20 @@ function measuredList(count = 40, overscan = 0, estimateSize = 100) {
   return { wrapper, el, scroll, resize, ro }
 }
 
+async function emptyLongList() {
+  const list = measuredList(1000, 4, 40)
+  const { wrapper, resize } = list
+  const seen = new Set<string>()
+  for (let pass = 0; pass < 120 && seen.size < 1000; pass++) {
+    for (const row of wrapper.findAll('[data-index]')) seen.add(row.attributes('data-index')!)
+    resize(0)
+    await nextTick()
+    expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+  }
+  expect(seen.size).toBe(1000)
+  return list
+}
+
 describe('createOffsets', () => {
   it('sums heights and finds the item at an offset', () => {
     const offsets = createOffsets(4, (index) => [10, 20, 30, 40][index]!)
@@ -111,6 +125,21 @@ describe('DouVirtualList', () => {
     expect(el.scrollTop).toBe(0)
   })
 
+  it('retains mounted rows between the two probes when only the middle row recovers', async () => {
+    const { wrapper, resize, el } = measuredList(11, 4, 20)
+    resize(20)
+    await nextTick()
+    const middle = wrapper.get('[data-index="5"]').element
+    resize(0)
+    await nextTick()
+    expect(wrapper.get('[data-index="5"]').element).toBe(middle)
+    resize(20, 5)
+    await nextTick()
+    expect(wrapper.get('[data-index="5"]').element).toBe(middle)
+    expect(wrapper.find('[data-index="0"]').exists()).toBe(false)
+    expect(el.scrollTop).toBe(0)
+  })
+
   it('does not mount the entire list for an unmeasured zero estimate', async () => {
     const { wrapper, resize } = measuredList(1000, 4, 0)
     resize(0)
@@ -118,20 +147,87 @@ describe('DouVirtualList', () => {
     expect(wrapper.findAll('[data-index]')).toHaveLength(5)
   })
 
-  it('bounds the mounted rows as a long list of positive estimates measures empty', async () => {
-    const { wrapper, resize } = measuredList(1000, 4, 40)
-    const seen = new Set<string>()
-    for (let pass = 0; pass < 120 && seen.size < 1000; pass++) {
-      for (const row of wrapper.findAll('[data-index]')) seen.add(row.attributes('data-index')!)
-      resize(0)
-      await nextTick()
-      expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+  it('keeps a partially emptied window mounted even when the gap exceeds overscan', async () => {
+    const { wrapper, resize, ro } = measuredList(7, 4, 40)
+    resize(40)
+    await nextTick()
+    const rows = wrapper.findAll('[data-index]')
+    const middle = new Map(rows.slice(1, 6).map((row) => [row.element, 0]))
+    ro.fire(middle, (target) => middle.has(target))
+    await nextTick()
+    expect(wrapper.findAll('[data-index]')).toHaveLength(7)
+    expect(wrapper.get('[data-index="5"]').element).toBe(rows[5]!.element)
+    resize(40, 5)
+    await nextTick()
+    expect(wrapper.get('[data-index="5"]').element).toBe(rows[5]!.element)
+  })
+
+  it('does not add estimated space below the only row that recovered', async () => {
+    const { wrapper, resize } = await emptyLongList()
+    resize(200, 0)
+    await nextTick()
+    expect(wrapper.find('.dou-virtual-list__pad').exists()).toBe(false)
+    expect(wrapper.findAll('[data-index]')).toHaveLength(5)
+  })
+
+  it('replaces tail probes as the same empty keys return', async () => {
+    const { wrapper, resize } = await emptyLongList()
+    for (let count = 10; count <= 1000; count += 5) {
+      await wrapper.setProps({ items: items.slice(0, count) })
+      expect(wrapper.findAll('[data-index]')).toHaveLength(10)
+      expect(wrapper.find(`[data-index="${count - 1}"]`).exists()).toBe(true)
     }
-    expect(seen.size).toBe(1000)
+    resize(100, 999)
+    await nextTick()
+    expect(wrapper.find('[data-index="999"]').exists()).toBe(true)
+  })
+
+  it('bounds the mounted rows as a long list of positive estimates measures empty', async () => {
+    const { wrapper, resize } = await emptyLongList()
     resize(100, 999)
     await nextTick()
     expect(wrapper.get('[data-index="999"]').text()).toBe('第 999 项')
     expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+  })
+
+  it('restores all rows in viewport-sized windows instead of mounting a collapsed gap', async () => {
+    const { wrapper, resize, scroll } = await emptyLongList()
+    for (let frame = 0; frame < 4; frame++) {
+      resize(32)
+      await nextTick()
+      expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(13)
+    }
+    expect(wrapper.get('[data-index="6"]').text()).toBe('第 6 项')
+    expect(wrapper.find('[data-index="999"]').exists()).toBe(false)
+    // The first eleven rows and the five tail probes are now measured.
+    // Scrolling to the current bottom must reveal more rows in order.
+    await scroll(16 * 32 - 200)
+    for (let index = 11; index < 15; index++) {
+      expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(16)
+      expect(wrapper.find(`[data-index="${index}"]`).exists()).toBe(true)
+      resize(32)
+      await nextTick()
+    }
+    await scroll(20000)
+    expect(wrapper.findAll('[data-index]').length).toBeLessThanOrEqual(16)
+    expect(Number(wrapper.get('[data-index]').attributes('data-index'))).toBeGreaterThan(400)
+  })
+
+  it('skips the measured empty gap when only the first and last rows recover', async () => {
+    const { wrapper, resize, ro } = await emptyLongList()
+    resize(32, 0)
+    resize(32, 999)
+    await nextTick()
+    for (let pass = 0; pass < 120; pass++) {
+      const rows = wrapper.findAll('[data-index]')
+      expect(rows.length).toBeLessThanOrEqual(15)
+      if (wrapper.find('[data-index="999"]').exists()) break
+      const empty = new Map(rows.slice(1).map((row) => [row.element, 0]))
+      ro.fire(empty, (target) => empty.has(target))
+      await nextTick()
+    }
+    expect(wrapper.get('[data-index="0"]').text()).toBe('第 0 项')
+    expect(wrapper.get('[data-index="999"]').text()).toBe('第 999 项')
   })
 
   it('counts fallback measurements without borderBoxSize on the current mount', async () => {

@@ -182,8 +182,9 @@ export function useMeasuredSizes<K>(options: UseMeasuredSizesOptions<K>) {
     return true
   }
 
-  // Retain the measurement window by key, including rows pruned from the DOM.
+  // Unlike the measurement cache, tracked only contains the current DOM window.
+  const mountedIndices = () => Array.from(tracked.values(), (item) => item.index)
   const wasTracked = (key: K) => known.has(key) || byKey.has(key)
 
-  return { offsets, sizeOf, track, prune, isMeasuredOnPage, wasTracked }
+  return { offsets, sizeOf, track, prune, isMeasuredOnPage, mountedIndices, wasTracked }
 }

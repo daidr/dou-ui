@@ -81,6 +81,7 @@ export default defineConfig({
         find: /^@dou-ui\/pivot\/worker$/,
         replacement: r('./packages/pivot/src/worker/index.ts'),
       },
+      { find: /^@dou-ui\/mindmap$/, replacement: r('./packages/mindmap/src/index.ts') },
       { find: /^@dou-ui\/pivot$/, replacement: r('./packages/pivot/src/index.ts') },
       {
         find: /^@dou-ui\/form-builder\/code$/,

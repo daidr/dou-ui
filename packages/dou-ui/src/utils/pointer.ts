@@ -103,3 +103,33 @@ export function holdPointer(
     release,
   }
 }
+
+/** Mouse wheels can report lines or pages; trackpads send many small pixel deltas. */
+export function canvasWheelFactor(event: WheelEvent, height: number) {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
+  return 2 ** (-Math.max(-100, Math.min(100, event.deltaY * unit)) / 240)
+}
+
+type Point = { x: number; y: number }
+
+/** Track the canvas point under the first midpoint as both fingers move. */
+export function createCanvasPinch(
+  touches: ReadonlyMap<number, Point>,
+  local: (clientX: number, clientY: number) => Point,
+  origin: Point & { zoom: number },
+  clampZoom: (zoom: number) => number,
+) {
+  function sample() {
+    const [a, b] = [...touches.values()] as [Point, Point]
+    const mid = local((a.x + b.x) / 2, (a.y + b.y) / 2)
+    return { ...mid, distance: Math.hypot(a.x - b.x, a.y - b.y) }
+  }
+  const start = sample()
+  const cx = (start.x - origin.x) / origin.zoom
+  const cy = (start.y - origin.y) / origin.zoom
+  return () => {
+    const mid = sample()
+    const zoom = clampZoom((origin.zoom * mid.distance) / (start.distance || 1))
+    return { x: mid.x - cx * zoom, y: mid.y - cy * zoom, zoom }
+  }
+}

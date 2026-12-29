@@ -73,6 +73,7 @@ Token 都是 CSS 变量，可以直接覆盖，也可以用 `@dou-ui/theme` 的 
 | `@dou-ui/chart`        | 图表                            |
 | `@dou-ui/flow`         | 流程编辑器与白板                |
 | `@dou-ui/gantt`        | 甘特图与资源排期                |
+| `@dou-ui/mindmap`      | 思维导图                        |
 | `@dou-ui/pivot`        | 数据透视表                      |
 | `@dou-ui/dashboard`    | 仪表盘                          |
 | `@dou-ui/form-builder` | 表单设计器                      |

@@ -1,0 +1,107 @@
+/* Shared by the canvas packages, bundled into each package's standalone styles. */
+@layer dou.components {
+  .dou-canvas-find input {
+    font-family: inherit;
+  }
+  .dou-canvas-toolbar {
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 0;
+    border: 1px solid var(--dou-color-border);
+    border-radius: calc(var(--dou-radius-control) + 2px);
+    background-color: var(--dou-color-bg-surface);
+    box-shadow: var(--dou-shadow-sm);
+  }
+  .dou-canvas-toolbar__scroll {
+    position: relative;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    border-radius: var(--dou-radius-control);
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    &.has-more-left {
+      --fade-left: 32px;
+    }
+    &.has-more-right {
+      --fade-right: 32px;
+    }
+    &:is(.has-more-left, .has-more-right) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--fade-left, 0px),
+        #000 calc(100% - var(--fade-right, 0px)),
+        transparent
+      );
+    }
+  }
+  .dou-canvas-toolbar__row {
+    display: flex;
+    align-items: center;
+    width: max-content;
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .dou-canvas-control {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--dou-radius-control);
+    background: none;
+    color: var(--dou-color-text-secondary);
+    font: inherit;
+    font-size: var(--dou-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing);
+
+    & svg {
+      width: 16px;
+      height: 16px;
+    }
+    &:hover:not(:disabled) {
+      background-color: var(--dou-color-bg-muted);
+      color: var(--dou-color-text);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--dou-color-focus);
+      outline-offset: 0;
+    }
+    &:disabled {
+      color: var(--dou-color-text-disabled);
+      cursor: default;
+    }
+  }
+
+  .dou-canvas-control__zoom {
+    display: grid;
+    min-width: 48px;
+    padding: 0;
+    text-align: center;
+    /* Keep the other buttons in place when the percentage changes. */
+    &::before,
+    & > span {
+      grid-area: 1 / 1;
+    }
+    &::before {
+      content: '100%';
+      visibility: hidden;
+    }
+  }
+
+  .dou-canvas-toolbar__divider {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background-color: var(--dou-color-border);
+  }
+}

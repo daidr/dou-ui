@@ -7,7 +7,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from '@dou-ui/icons'
-import { DouTooltip } from 'dou-ui'
+import { DouTooltip, ToolbarScroll } from 'dou-ui'
 import { computed } from 'vue'
 import { useFlowEditor, type FlowControlsProps } from '../context'
 import { format } from '../locale'
@@ -30,18 +30,17 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
 </script>
 
 <template>
-  <div
+  <ToolbarScroll
     class="dou-flow-controls"
     data-flow-overlay
     :class="`is-${placement}`"
-    role="toolbar"
-    :aria-label="messages.controls"
+    :label="messages.controls"
   >
     <template v-if="showHistory">
       <DouTooltip :content="messages.undo" shortcut="mod+z" :placement="tipPlacement">
         <button
           type="button"
-          class="dou-flow-controls__button"
+          class="dou-canvas-control dou-flow-controls__button"
           :disabled="!flow.canUndo.value"
           :aria-label="messages.undo"
           @click="flow.undo()"
@@ -52,7 +51,7 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
       <DouTooltip :content="messages.redo" shortcut="mod+shift+z" :placement="tipPlacement">
         <button
           type="button"
-          class="dou-flow-controls__button"
+          class="dou-canvas-control dou-flow-controls__button"
           :disabled="!flow.canRedo.value"
           :aria-label="messages.redo"
           @click="flow.redo()"
@@ -60,12 +59,12 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
           <RedoIcon />
         </button>
       </DouTooltip>
-      <span class="dou-flow-controls__divider" />
+      <span class="dou-canvas-toolbar__divider dou-flow-controls__divider" />
     </template>
     <DouTooltip :content="messages.zoomOut" shortcut="mod+-" :placement="tipPlacement">
       <button
         type="button"
-        class="dou-flow-controls__button"
+        class="dou-canvas-control dou-flow-controls__button"
         :disabled="zoom <= flow.minZoom.value"
         :aria-label="messages.zoomOut"
         @click="flow.zoomOut()"
@@ -76,17 +75,17 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
     <DouTooltip :content="messages.zoomReset" shortcut="mod+0" :placement="tipPlacement">
       <button
         type="button"
-        class="dou-flow-controls__button dou-flow-controls__zoom"
+        class="dou-canvas-control dou-flow-controls__button dou-flow-controls__zoom dou-canvas-control__zoom"
         :aria-label="format(messages.zoomLevel, { value: percent })"
         @click="flow.zoomTo(1)"
       >
-        {{ percent }}%
+        <span>{{ percent }}%</span>
       </button>
     </DouTooltip>
     <DouTooltip :content="messages.zoomIn" shortcut="mod+=" :placement="tipPlacement">
       <button
         type="button"
-        class="dou-flow-controls__button"
+        class="dou-canvas-control dou-flow-controls__button"
         :disabled="zoom >= flow.maxZoom.value"
         :aria-label="messages.zoomIn"
         @click="flow.zoomIn()"
@@ -97,7 +96,7 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
     <DouTooltip :content="messages.fit" :placement="tipPlacement">
       <button
         type="button"
-        class="dou-flow-controls__button"
+        class="dou-canvas-control dou-flow-controls__button"
         :aria-label="messages.fit"
         @click="flow.fit()"
       >
@@ -111,12 +110,12 @@ const tipPlacement = computed(() => (props.placement.startsWith('top') ? 'bottom
     >
       <button
         type="button"
-        class="dou-flow-controls__button"
+        class="dou-canvas-control dou-flow-controls__button"
         :aria-label="messages.tidy"
         @click="flow.tidy()"
       >
         <HierarchyHorizontalIcon />
       </button>
     </DouTooltip>
-  </div>
+  </ToolbarScroll>
 </template>

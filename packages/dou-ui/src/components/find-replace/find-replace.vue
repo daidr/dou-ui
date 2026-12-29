@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<FindReplaceProps>(), {
   searching: false,
   error: undefined,
   readonly: false,
+  findShortcut: true,
 })
 const emit = defineEmits<{
   next: []
@@ -99,7 +100,7 @@ function onKeydown(event: KeyboardEvent) {
     event.stopPropagation()
     replacing.value = true
     focus('replace')
-  } else if (mod && !event.altKey && key === 'f') {
+  } else if (props.findShortcut && mod && !event.altKey && key === 'f') {
     event.preventDefault()
     event.stopPropagation()
     focus('find')

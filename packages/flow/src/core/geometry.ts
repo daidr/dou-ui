@@ -19,6 +19,60 @@ export function intersects(a: Rect, b: Rect) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
+function encloses(outer: Rect, inner: Rect) {
+  return (
+    outer.x <= inner.x &&
+    outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width &&
+    outer.y + outer.height >= inner.y + inner.height
+  )
+}
+
+/** Keep the usual center when clear. Otherwise choose a free rectangle that
+ * shows as much of the result as possible at the user's current zoom. */
+export function resultRoom(view: Rect, panels: Rect[], node: Rect, zoom: number) {
+  const width = node.width * zoom
+  const height = node.height * zoom
+  const centered = {
+    x: view.x + (view.width - width) / 2,
+    y: view.y + (view.height - height) / 2,
+    width,
+    height,
+  }
+  if (!panels.some((panel) => intersects(centered, panel))) return view
+  let rooms = [view]
+  for (const panel of panels) {
+    const candidates = rooms.flatMap((room) => {
+      if (!intersects(room, panel)) return [room]
+      const right = panel.x + panel.width
+      const bottom = panel.y + panel.height
+      return [
+        { ...room, height: panel.y - room.y },
+        { ...room, y: bottom, height: room.y + room.height - bottom },
+        { ...room, width: panel.x - room.x },
+        { ...room, x: right, width: room.x + room.width - right },
+      ].filter((r) => r.width > 0 && r.height > 0)
+    })
+    // Discard duplicates and subregions before splitting at the next panel.
+    rooms = []
+    for (const r of candidates) {
+      if (rooms.some((other) => encloses(other, r))) continue
+      rooms = rooms.filter((other) => !encloses(r, other))
+      rooms.push(r)
+    }
+  }
+  const visibleArea = (room: Rect) => Math.min(width, room.width) * Math.min(height, room.height)
+  return rooms.reduce(
+    (best, room) =>
+      visibleArea(room) > visibleArea(best) ||
+      (visibleArea(room) === visibleArea(best) &&
+        room.width * room.height > best.width * best.height)
+        ? room
+        : best,
+    rooms[0] ?? view,
+  )
+}
+
 /** The rectangle spanned by two corners, in any order. */
 export function rectFrom(a: Point, b: Point): Rect {
   return {

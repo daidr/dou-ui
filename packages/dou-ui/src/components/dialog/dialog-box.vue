@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, useTemplateRef } from 'vue'
 import { isComposing } from '../../utils/keyboard'
 import { useNamespace } from '../../utils/namespace'
+import { rendersSomething, SlotNodes } from '../../utils/slot'
 import { toneIcon } from '../../utils/tone-icons'
 import { DouButton } from '../button'
 import { useLocale } from '../config-provider/use-config'
 import { DouInput } from '../input'
 import DialogComponent from './dialog.vue'
+import { useHorizontalTabIndex } from './use-horizontal-tab-index'
 import type { HTMLAttributes } from 'vue'
 import type { WithAttributes } from '../../utils/install'
 import type { DialogBoxState } from './dialog-api'
@@ -38,13 +40,22 @@ const invalid = ref(false)
 const error = ref('')
 
 const kind = computed(() => props.options.kind)
+// Measure and display the same result, including when a reactive message disappears.
+const renderedContent = computed(() => {
+  const { content } = props.options
+  return typeof content === 'function' ? content() : content
+})
+const hasContent = computed(() =>
+  props.options.bodyPadding === 'none'
+    ? rendersSomething(renderedContent.value)
+    : !!props.options.content,
+)
+const flush = computed(() => props.options.bodyPadding === 'none' && hasContent.value)
+const message = useTemplateRef<HTMLElement>('message')
+const messageTabIndex = useHorizontalTabIndex(message, () => open.value && flush.value)
 const tone = computed(() => props.options.tone)
 const danger = computed(() => tone.value === 'danger')
 const Icon = () => (tone.value && tone.value !== 'neutral' ? toneIcon(tone.value) : null)
-const Content = () => {
-  const { content } = props.options
-  return typeof content === 'function' ? content() : content
-}
 
 let settled = false
 function settle(confirmed: boolean) {
@@ -104,16 +115,17 @@ props.controller.close = () => {
     v-model:open="open"
     :class="[ns.b(), tone && ns.m(tone)]"
     :width="options.width ?? 420"
+    :body-padding="flush ? 'none' : 'default'"
     :closable="false"
     :close-on-mask="options.closeOnMask ?? false"
     :close-on-escape="options.closeOnEscape ?? true"
     :before-close="beforeClose"
     :role="kind === 'prompt' ? 'dialog' : 'alertdialog'"
     :aria-labelledby="options.title ? `${id}-title` : undefined"
-    :aria-describedby="options.content ? `${id}-content` : undefined"
+    :aria-describedby="hasContent ? `${id}-content` : undefined"
     @closed="emit('closed')"
   >
-    <div :class="ns.e('main')">
+    <div :class="[ns.e('main'), ns.is('flush', flush)]">
       <span v-if="tone && tone !== 'neutral'" :class="ns.e('icon')"><Icon /></span>
       <div :class="ns.e('text')">
         <div
@@ -125,8 +137,14 @@ props.controller.close = () => {
         >
           {{ options.title }}
         </div>
-        <div v-if="options.content" :id="`${id}-content`" :class="ns.e('content')">
-          <Content />
+        <div
+          v-if="hasContent"
+          :id="`${id}-content`"
+          ref="message"
+          :class="ns.e('content')"
+          :tabindex="messageTabIndex"
+        >
+          <SlotNodes :nodes="renderedContent" />
         </div>
         <div v-if="kind === 'prompt'" :class="ns.e('field')">
           <DouInput

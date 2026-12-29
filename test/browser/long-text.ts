@@ -13,6 +13,7 @@ import {
   DouEmpty,
   DouForm,
   DouFormItem,
+  DouInfiniteScroll,
   DouInput,
   DouResult,
   dialog,
@@ -36,6 +37,38 @@ const answered = ref<string | number>()
 createApp({
   setup() {
     const open = ref(true)
+    if (scene === 'wide' || scene === 'infinite') {
+      const title = '文件列表'
+      const cell = (label: string) => (params.has('plain') ? label : [h(DouButton, () => label)])
+      const table = () =>
+        h('table', { style: { minWidth: '640px', height: '120px' } }, [
+          h('tbody', [
+            h('tr', [
+              h('td', cell('首列')),
+              h('td', file),
+              h('td', { style: { textAlign: 'right' } }, cell('末列')),
+            ]),
+          ]),
+        ])
+      const count = ref(20)
+      const load = () => {
+        count.value += 20
+      }
+      const list = () =>
+        h(DouInfiniteScroll, { load }, () =>
+          Array.from({ length: count.value }, (_, i) =>
+            h('div', { style: { lineHeight: '40px' } }, `文件 ${i + 1}`),
+          ),
+        )
+      const content = scene === 'wide' ? table : list
+      const dialogProps = { title, width: 720, bodyPadding: 'none' as const }
+      if (params.has('prompt') || params.has('alert')) {
+        void dialog[params.has('prompt') ? 'prompt' : 'alert']({ ...dialogProps, content })
+        return () => null
+      }
+      return () =>
+        h(DouDialog, { ...dialogProps, open: true, fullscreen: params.has('fullscreen') }, content)
+    }
     if (scene === 'message')
       return () =>
         h(DouChatMessage, {
@@ -69,8 +102,9 @@ createApp({
         h(DouForm, { layout: 'inline' }, () => h(DouFormItem, { label: '文件名' }, input)),
       ]
     const title = params.has('long') ? file.repeat(12) : file
+    const bodyPadding = params.has('flush') ? 'none' : 'default'
     if (scene === 'confirm' || scene === 'alert' || scene === 'prompt') {
-      void dialog[scene]({ title, content: error, tone: 'danger' })
+      void dialog[scene]({ title, content: error, tone: 'danger', bodyPadding })
       return () => null
     }
     const props = () => ({
@@ -87,7 +121,7 @@ createApp({
         : action,
     }
     if (scene === 'dialog')
-      return () => h(DouDialog, { ...props(), title, fullscreenable: true }, slots)
+      return () => h(DouDialog, { ...props(), title, fullscreenable: true, bodyPadding }, slots)
     if (scene === 'drawer')
       return () => h(DouDrawer, props(), { ...slots, title: () => h('strong', title) })
     return () => [

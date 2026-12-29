@@ -16,6 +16,7 @@
     "@dou-ui/gantt": "workspace:*",
     "@dou-ui/icons": "workspace:*",
     "@dou-ui/dashboard": "workspace:*",
+    "@dou-ui/mindmap": "workspace:*",
     "@dou-ui/pivot": "workspace:*",
     "@dou-ui/sheet": "workspace:*",
     "@dou-ui/sheet-xlsx": "workspace:*",

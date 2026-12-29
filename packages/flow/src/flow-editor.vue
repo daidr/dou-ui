@@ -4,7 +4,10 @@ import {
   DouFindReplace,
   DouToggle,
   DouTooltip,
+  canvasWheelFactor,
+  createCanvasPinch,
   fitPixelRatio,
+  getTabbable,
   holdPointer,
   layoutGraph,
   matchesHotkey,
@@ -58,6 +61,7 @@ import {
   intersects,
   intersectsTurned,
   rectFrom,
+  resultRoom,
   snapBox,
   turn,
   type Guide,
@@ -864,7 +868,9 @@ function describe(node: FlowNode) {
 const clampZoom = (zoom: number) => Math.min(props.maxZoom, Math.max(props.minZoom, zoom))
 
 let animation = 0
+let findAnimation: { id: string; target: FlowViewport } | undefined
 function stopAnimation() {
+  findAnimation = undefined
   cancelAnimationFrame(animation)
   animation = 0
 }
@@ -875,13 +881,14 @@ function reachable(next: FlowViewport) {
 }
 
 /** Moves the view, as far as the nodes allow; `v-model:viewport` alone can go further. */
-function setViewport(target: FlowViewport, animate = false) {
+function setViewport(target: FlowViewport, animate = false, findId?: string) {
   stopAnimation()
   const next = reachable(target)
   if (!animate || reducedMotion.value || typeof requestAnimationFrame === 'undefined') {
     viewport.value = next
     return
   }
+  if (findId !== undefined) findAnimation = { id: findId, target: next }
   const from = { ...viewport.value }
   const start = performance.now()
   const duration = 240
@@ -894,6 +901,7 @@ function setViewport(target: FlowViewport, animate = false) {
       zoom: from.zoom + (next.zoom - from.zoom) * e,
     }
     animation = t < 1 ? requestAnimationFrame(frame) : 0
+    if (t === 1) findAnimation = undefined
   }
   animation = requestAnimationFrame(frame)
 }
@@ -955,9 +963,7 @@ function fit(ids?: string[], animate = true, floor = 0) {
 function fitInsets() {
   const box = root.value!.getBoundingClientRect()
   const insets = { top: FIT_PADDING, bottom: FIT_PADDING, left: FIT_PADDING, right: FIT_PADDING }
-  for (const panel of root.value!.querySelectorAll(
-    '.dou-flow-editor__panels > :not(.dou-flow-toolbar, .dou-flow-editor__comments, .dou-flow-editor__comment-card)',
-  )) {
+  for (const panel of fixedPanels()) {
     const rect = panel.getBoundingClientRect()
     if (!rect.height) continue
     const upper = rect.top + rect.height / 2 < box.top + box.height / 2
@@ -1725,7 +1731,7 @@ let dragCount = 0
 let lastTouch = 0
 /** Active touch points, for pinching. */
 const touches = new Map<number, Point>()
-let pinch: { distance: number; mid: Point; origin: FlowViewport } | null = null
+let pinch: ReturnType<typeof createCanvasPinch> | null = null
 
 /** Where people type or read: presses there don't drag, and text can be selected. */
 const FIELDS =
@@ -2023,29 +2029,13 @@ function startBox(event: PointerEvent, client: Point) {
   capture(event.pointerId)
 }
 
+const beginPinch = () => createCanvasPinch(touches, local, { ...viewport.value }, clampZoom)
 function startPinch() {
-  const [a, b] = [...touches.values()] as [Point, Point]
   clearPress()
   endGesture()
   // Both fingers report back here even when they leave the editor.
   for (const id of touches.keys()) capture(id)
-  pinch = {
-    distance: Math.hypot(a.x - b.x, a.y - b.y) || 1,
-    mid: local((a.x + b.x) / 2, (a.y + b.y) / 2),
-    origin: { ...viewport.value },
-  }
-}
-
-function movePinch() {
-  if (!pinch) return
-  const [a, b] = [...touches.values()] as [Point, Point]
-  const { origin } = pinch
-  const zoom = clampZoom((origin.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.distance)
-  const mid = local((a.x + b.x) / 2, (a.y + b.y) / 2)
-  // The canvas point under the fingers' first midpoint follows the midpoint.
-  const cx = (pinch.mid.x - origin.x) / origin.zoom
-  const cy = (pinch.mid.y - origin.y) / origin.zoom
-  setViewport({ x: mid.x - cx * zoom, y: mid.y - cy * zoom, zoom })
+  pinch = beginPinch()
 }
 
 /** Where the pointer is over the editor, for pasting under it. */
@@ -2057,7 +2047,7 @@ function onPointerMove(event: PointerEvent) {
   if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (pinch) {
-      movePinch()
+      setViewport(pinch())
       return
     }
   }
@@ -3303,9 +3293,9 @@ const ghostStyle = computed(() => {
 
 function onPointerUp(event: PointerEvent) {
   if (event.pointerType === 'touch') {
-    touches.delete(event.pointerId)
+    const removed = touches.delete(event.pointerId)
     if (pinch) {
-      if (touches.size < 2) pinch = null
+      if (removed) pinch = touches.size >= 2 ? beginPinch() : null
       return
     }
   }
@@ -3386,17 +3376,17 @@ function onWheel(event: WheelEvent) {
   const target = event.target as Element
   if (inPanels(target)) return
   if (quickAdd.value) chooseQuickAdd(null)
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.value!.clientHeight : 1
-  let dx = event.deltaX * unit
-  let dy = event.deltaY * unit
   if (event.ctrlKey || event.metaKey) {
     // Pinching a trackpad also arrives here, with small deltas.
     event.preventDefault()
     stopAnimation()
-    const factor = 2 ** (-Math.max(-100, Math.min(100, dy)) / 240)
+    const factor = canvasWheelFactor(event, root.value!.clientHeight)
     zoomAround(viewport.value.zoom * factor, local(event.clientX, event.clientY))
     return
   }
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.value!.clientHeight : 1
+  let dx = event.deltaX * unit
+  let dy = event.deltaY * unit
   if (!props.panOnScroll || scrollsInside(target, dx, dy)) return
   event.preventDefault()
   stopAnimation()
@@ -3497,8 +3487,9 @@ function menuFromPointer(target: FlowMenuTarget, client: Point, event: Event) {
 const isEditable = (el: Element) =>
   !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
 
-/** Nodes in the order Tab visits them: along the edges, left to right. */
 const readingOrder = () => flowOrder(doc.value)
+// A node outside the viewport can be revealed. A folded descendant cannot.
+const keyboardOrder = () => readingOrder().filter((node) => !hiddenIn.value.has(node.id))
 
 function focusNode(id: string) {
   // Drawn even while out of view, until it is revealed.
@@ -3683,6 +3674,24 @@ function resizeBy(dw: number, dh: number) {
 
 function onKeydown(event: KeyboardEvent) {
   const target = event.target as Element
+  // The canvas uses reading order rather than DOM order. Return from the
+  // first panel control to the same node that Tab would leave from.
+  const panels = panelsLayer.value
+  if (
+    event.key === 'Tab' &&
+    event.shiftKey &&
+    panels?.contains(target) &&
+    getTabbable(panels).find(
+      (el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible',
+    ) === target
+  ) {
+    const last = keyboardOrder().at(-1)
+    if (last) {
+      event.preventDefault()
+      focusNode(last.id)
+    }
+    return
+  }
   if (isEditable(target) || inPanels(target)) return
   // Keys typed into a node's own controls are theirs, Escape for their popups included.
   const nodeEl = target.closest('[data-node-id]')
@@ -3738,7 +3747,7 @@ function onKeydown(event: KeyboardEvent) {
       break
     case 'Tab': {
       if (!onCanvas) return
-      const order = readingOrder()
+      const order = keyboardOrder()
       if (!order.length) return
       const current = (target as HTMLElement).dataset?.nodeId
       const index = current ? order.findIndex((n) => n.id === current) : -1
@@ -3748,7 +3757,7 @@ function onKeydown(event: KeyboardEvent) {
         else return
       } else if (index < order.length - 1) focusNode(order[index + 1]!.id)
       else {
-        // Past the last node: leave the canvas the usual way.
+        // Let native Tab continue into the panels after the nodes.
         end.value?.focus({ preventScroll: true })
         return
       }
@@ -3874,12 +3883,77 @@ const foundRects = computed(() =>
   }),
 )
 
-/** Selects a match and brings it to the middle of the view. */
+/** Place the selected result in the space left by the measured panels. */
+function centerResult(id: string, passive = false) {
+  const layer = panelsLayer.value
+  const node = nodeById.value.get(id)
+  if (!layer || !node || !layer.clientHeight || !layer.clientWidth) return
+  const rect = nodeBounds(specOf(node), node, rectOf(node))
+  const origin = layer.getBoundingClientRect()
+  const gap = 4
+  const panels = fixedPanels().flatMap((el) => {
+    const r = (el === findBox.value ? el.firstElementChild : el)?.getBoundingClientRect()
+    if (!r?.height || !r.width) return []
+    return [
+      {
+        x: r.left - origin.left,
+        y: r.top - origin.top,
+        width: r.width,
+        height: r.height,
+      },
+    ]
+  })
+  const view = {
+    x: gap,
+    y: gap,
+    width: layer.clientWidth - gap * 2,
+    height: layer.clientHeight - gap * 2,
+  }
+  // Check where the animation will land, not a still-visible intermediate frame.
+  const { x, y, zoom } = passive && findAnimation?.id === id ? findAnimation.target : viewport.value
+  if (passive) {
+    // Preserve a manual pan unless the result is clipped or covered.
+    const hit = {
+      x: x + rect.x * zoom,
+      y: y + rect.y * zoom,
+      width: rect.width * zoom,
+      height: rect.height * zoom,
+    }
+    if (
+      hit.x >= 0 &&
+      hit.y >= 0 &&
+      hit.x + hit.width <= layer.clientWidth &&
+      hit.y + hit.height <= layer.clientHeight &&
+      !panels.some((panel) => intersects(hit, panel))
+    )
+      return
+  }
+  const padded = panels.map((p) => ({
+    x: p.x - gap,
+    y: p.y - gap,
+    width: p.width + gap * 2,
+    height: p.height + gap * 2,
+  }))
+  const room = resultRoom(view, padded, rect, zoom)
+  setViewport(
+    {
+      x: room.x + room.width / 2 - (rect.x + rect.width / 2) * zoom,
+      y: room.y + room.height / 2 - (rect.y + rect.height / 2) * zoom,
+      zoom,
+    },
+    true,
+    id,
+  )
+}
+
+/** Selects a match and brings it to the middle of the available space. */
 function goToFound(index: number) {
   const id = found.value[index]
   if (!id) return
   setSelection({ nodes: [id], edges: [] })
-  centerNode(id)
+  void nextTick(() => {
+    if (found.value[currentFound.value] === id) centerResult(id)
+  })
   const node = nodeById.value.get(id)
   if (node) announce(nameOf(node))
 }
@@ -3911,6 +3985,13 @@ function closeSearch() {
 // The panel sits top right, below whatever else is there, such as a toolbar or controls.
 const panelsLayer = useTemplateRef<HTMLElement>('panelsLayer')
 const findBox = useTemplateRef<HTMLElement>('findBox')
+// The selection toolbar and comment layer move with content, not the viewport.
+function fixedPanels() {
+  return [...(panelsLayer.value?.children ?? [])].filter(
+    (el) =>
+      !el.matches('.dou-flow-toolbar, .dou-flow-editor__comments, .dou-flow-editor__comment-card'),
+  )
+}
 const FIND_INSET = 12
 const findTop = ref(FIND_INSET)
 function placeFind() {
@@ -3923,9 +4004,8 @@ function placeFind() {
   const height = panel.offsetHeight
   const right = area.right - FIND_INSET
   const left = right - width
-  const others = [...layer.children]
-    // the selection's toolbar moves with the nodes; the panel stays put for it
-    .filter((el) => el !== box && !el.classList.contains('dou-flow-toolbar'))
+  const others = fixedPanels()
+    .filter((el) => el !== box)
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width && r.height)
     // oxlint-disable-next-line unicorn/no-array-sort -- sorts the list built here
@@ -3934,14 +4014,20 @@ function placeFind() {
   for (const r of others)
     if (r.left < right && r.right > left && r.top < top + height && r.bottom > top)
       top = r.bottom + 8
-  findTop.value = Math.round(top - area.top)
+  findTop.value = Math.max(
+    0,
+    Math.min(Math.round(top - area.top), area.height - height - FIND_INSET),
+  )
 }
 
 // typing a search selects the first match, as a preview
 watch(
   () => [findQuery.value.search, findQuery.value.caseSensitive],
   () => {
-    if (findOpen.value && found.value.length && currentFound.value < 0) goToFound(0)
+    if (findOpen.value && found.value.length) {
+      if (currentFound.value < 0) goToFound(0)
+      else centerResult(found.value[currentFound.value]!)
+    }
   },
 )
 
@@ -3990,8 +4076,47 @@ function holdTouch(event: TouchEvent) {
 
 /** The editor's size on screen, for the minimap. */
 const size = ref({ width: 0, height: 0 })
-// the find panel finds its place again as the editor changes size
-watch([findOpen, size], () => findOpen.value && void nextTick(placeFind), { flush: 'post' })
+function repositionFind() {
+  placeFind()
+  void nextTick(() => {
+    const id = found.value[currentFound.value]
+    if (id) centerResult(id, true)
+  })
+}
+
+// Fixed panels can mount or resize independently of the editor (e.g. when
+// a read-only whiteboard becomes editable). Observe only while finding.
+watch(
+  findOpen,
+  (open, _, onCleanup) => {
+    const layer = panelsLayer.value
+    if (!open || !layer) return
+    const resize =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(repositionFind) : undefined
+    let observed: Element[] | undefined
+    const observePanels = () => {
+      // The selection toolbar unmounts during a drag. Its return should
+      // neither restart resize observation nor undo the user's pan.
+      const panels = fixedPanels()
+      // Reordering keyed panels can move them without changing their sizes.
+      if (observed?.length === panels.length && observed.every((panel, i) => panel === panels[i]))
+        return
+      observed = panels
+      resize?.disconnect()
+      resize?.observe(layer)
+      for (const panel of panels) resize?.observe(panel, { box: 'border-box' })
+      repositionFind()
+    }
+    const children = new MutationObserver(observePanels)
+    children.observe(layer, { childList: true })
+    observePanels()
+    onCleanup(() => {
+      children.disconnect()
+      resize?.disconnect()
+    })
+  },
+  { flush: 'post' },
+)
 let sizeObserver: ResizeObserver | undefined
 
 onMounted(() => {
@@ -4838,6 +4963,7 @@ defineExpose<FlowEditorExpose>({
       </svg>
     </div>
     <div v-if="marquee" class="dou-flow-editor__marquee" :style="marquee" />
+    <span ref="end" class="dou-flow-editor__end" tabindex="-1" />
     <div ref="panelsLayer" class="dou-flow-editor__panels">
       <slot />
       <component :is="overlay" v-for="(overlay, i) in resolved.overlays" :key="i" />
@@ -4857,7 +4983,7 @@ defineExpose<FlowEditorExpose>({
       <div
         v-if="findOpen"
         ref="findBox"
-        class="dou-flow-editor__find"
+        class="dou-flow-editor__find dou-canvas-find"
         :style="{ top: `${findTop}px` }"
       >
         <DouFindReplace
@@ -4910,7 +5036,6 @@ defineExpose<FlowEditorExpose>({
         </slot>
       </div>
     </Teleport>
-    <span ref="end" class="dou-flow-editor__end" tabindex="-1" />
     <div class="dou-flow-editor__live" aria-live="polite">{{ live }}</div>
     <div v-if="notice" class="dou-flow-editor__notice" aria-hidden="true">{{ notice }}</div>
   </div>

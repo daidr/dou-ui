@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>思维导图工具栏与定位</title>
+  <style>
+    #wrap {
+      width: 206px;
+      /* Large percentages should scroll with the controls instead of wrapping. */
+      height: 139px;
+      --dou-font-family: monospace;
+      --dou-font-size-sm: 28px;
+      --dou-font-line-height: 1;
+    }
+    #short {
+      width: 375px;
+      height: 168px;
+    }
+    #pan {
+      width: 375px;
+      height: 300px;
+    }
+  </style>
+  <body data-dou-theme="light">
+    <div id="app"></div>
+    <div id="sidebar" style="display: none; width: 8px"></div>
+    <script type="module">
+      import { createApp, h, ref } from 'vue'
+      import 'dou-ui/style.css'
+      import { DouMindMap } from '../../packages/mindmap/src'
+      import '../../packages/mindmap/src/style.css'
+
+      import { DouFlowControls, DouFlowEditor, flowKit } from '../../packages/flow/src'
+      import { whiteboardKit } from '../../packages/flow/src/whiteboard'
+      import '../../packages/flow/src/style.css'
+
+      const editors = ['flow', 'board'].map((id) => {
+        const board = id === 'board'
+        const extensions = board ? [flowKit(), whiteboardKit()] : [flowKit()]
+        const nodes = ['项目甲', '项目乙'].map((text, i) => ({
+          id: String(i),
+          x: 280 + 400 * i,
+          y: 110,
+          width: 88,
+          ...(board ? { type: 'text', data: { text } } : { data: { label: text } }),
+        }))
+        if (board)
+          nodes.unshift({
+            id: 'box',
+            type: 'shape',
+            x: 30,
+            y: 120,
+            width: 100,
+            height: 60,
+            data: { shape: 'rect' },
+          })
+        return h(
+          DouFlowEditor,
+          {
+            id,
+            style: { width: '124px', height: '220px' },
+            comments: [],
+            extensions,
+            readonly: !board,
+            modelValue: { version: 1, nodes, edges: [] },
+          },
+          () => h(DouFlowControls),
+        )
+      })
+
+      const collapsedGroup = h(
+        DouFlowEditor,
+        {
+          id: 'group',
+          readonly: true,
+          style: { width: '375px', height: '220px' },
+          modelValue: {
+            version: 1,
+            nodes: [
+              {
+                id: 'g',
+                type: 'group',
+                x: 20,
+                y: 30,
+                width: 240,
+                height: 110,
+                data: { label: '审批', collapsed: true },
+              },
+              { id: 'a', parent: 'g', x: 44, y: 86, data: { label: '主管审批' } },
+            ],
+            edges: [],
+          },
+        },
+        () => h(DouFlowControls),
+      )
+      const panelOrder = ref(['A', 'B'])
+      window.swapPanels = () => panelOrder.value.reverse()
+      const ordered = h(
+        DouFlowEditor,
+        {
+          id: 'ordered',
+          style: { width: '900px', height: '400px' },
+          modelValue: { version: 1, nodes: [], edges: [] },
+        },
+        () =>
+          panelOrder.value.map((key) =>
+            h(
+              'div',
+              {
+                key,
+                id: 'panel-' + key,
+                style: {
+                  width: key === 'A' ? '40px' : '100%',
+                  height: key === 'A' ? '160px' : '100px',
+                  background: key === 'A' ? '#dce7fa' : '#d7efea',
+                },
+              },
+              key,
+            ),
+          ),
+      )
+      const readonly = ref(true)
+      window.setReadOnly = (value) => (readonly.value = value)
+      const extensions = [flowKit(), whiteboardKit()]
+      const boardData = {
+        version: 1,
+        nodes: [{ id: 'note', type: 'text', x: 120, y: 100, width: 88, data: { text: '项目' } }],
+        edges: [],
+      }
+      createApp({
+        render: () =>
+          ['wrap', 'short', 'pan']
+            .map((id) =>
+              h(DouMindMap, { id, data: { id: 'root', label: id === 'wrap' ? 'R' : '项目计划' } }),
+            )
+            .concat(
+              editors,
+              ...['editable', 'animated'].map((id) =>
+                h(DouFlowEditor, {
+                  id,
+                  extensions: [flowKit()],
+                  readonly: id === 'animated',
+                  style: { width: '400px', height: '360px' },
+                  modelValue: {
+                    version: 1,
+                    nodes: [
+                      { id: 'start', x: -216, y: 150, width: 88, data: { label: '资料' } },
+                      { id: 'hit', x: 56, y: 150, width: 88, data: { label: '项目' } },
+                    ],
+                    edges: [],
+                  },
+                }),
+              ),
+              ordered,
+              collapsedGroup,
+              h(DouFlowEditor, {
+                id: 'dynamic',
+                readonly: readonly.value,
+                extensions,
+                modelValue: boardData,
+                style: { width: '375px', height: '260px' },
+              }),
+            ),
+      }).mount('#app')
+
+      let data = { id: 'leaf', label: '返程车次' }
+      for (const label of ['返程安排', '行程规划', '项目计划'])
+        data = { id: label, label, children: [data] }
+      window.sidebarMap = createApp(DouMindMap, {
+        data,
+        style: { height: 'var(--sidebar-height, 180px)' },
+      }).mount('#sidebar')
+      window.mountShadow = () => {
+        const shadow = document.body
+          .appendChild(document.createElement('div'))
+          .attachShadow({ mode: 'open' })
+        for (const style of document.querySelectorAll('style')) shadow.append(style.cloneNode(true))
+        const target = shadow.appendChild(document.createElement('div'))
+        target.id = 'shadowMap'
+        return createApp(DouMindMap, { data, style: { height: '220px', width: '375px' } }).mount(
+          target,
+        )
+      }
+    </script>
+  </body>
+</html>

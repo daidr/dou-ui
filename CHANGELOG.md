@@ -7,6 +7,24 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.39 · 2026-12-29
+
+### 新增
+
+- **@dou-ui/mindmap**：新增可单独安装的 `@dou-ui/mindmap`，用有序主题树生成只读思维导图，支持单侧和双侧布局、原位折叠展开、缩放平移和跨折叠分支搜索定位。悬浮工具栏支持按组开关和插槽定制，也可从导图外部调用搜索与缩放方法。 ([#592](https://github.com/daidr/dou-ui/pull/592))
+- **dou-ui、@dou-ui/theme**：DouDialog 和函数式 `alert`、`confirm`、`prompt` 支持 `bodyPadding: 'none'`，让图片、表格等正文贴边显示，标题、输入框和操作栏保留原有间距。 ([#598](https://github.com/daidr/dou-ui/pull/598))
+
+### 改进
+
+- **dou-ui、@dou-ui/flow、@dou-ui/mindmap**：思维导图、流程编辑器和白板的画布工具栏在窄屏保持单行，支持横向滚动和键盘焦点跟随，点击百分比恢复 100%；查找框统一使用正文字体。流程编辑器和白板支持从节点按 Tab 进入工具栏，选区栏可横向滚动，查找结果会避开面板。思维导图支持双指缩放、按滚动幅度缩放，以及在主题上用快捷键查找和缩放。 ([#592](https://github.com/daidr/dou-ui/pull/592))
+
+### 修复
+
+- **dou-ui**：修复 `DouChatList` 和 `DouVirtualList` 中部分可见的行展开或收起时，滚动补偿导致可见标题跳动的问题。 ([#594](https://github.com/daidr/dou-ui/pull/594))
+- **dou-ui**：修复虚拟列表重新显示离屏行、恢复临时清空的内容时的滚动跳动，以及聊天列表调整顶部内边距或在 iOS 滚动结束后加载历史消息图片时的阅读位置偏移。 ([#596](https://github.com/daidr/dou-ui/pull/596))
+- **@dou-ui/flow、@dou-ui/mindmap**：流程图和白板在查找时保留手动拖动的位置，画布缩窄时会调整定位动画的终点，固定面板调换顺序后查找框会重新避让。思维导图在窄屏上使用键盘缩放或恢复到 100% 时保留指定比例，缩窄画布后仍能看到焦点主题。 ([#597](https://github.com/daidr/dou-ui/pull/597))
+- **@dou-ui/mindmap**：思维导图使用键盘缩放后，侧栏缩窄再恢复原宽时会回到原浏览位置。期间手动拖动画布或切换主题，则保留新的位置。 ([#599](https://github.com/daidr/dou-ui/pull/599))
+
 ## 0.1.0-alpha.38 · 2026-12-27
 
 ### 新增

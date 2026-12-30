@@ -6,6 +6,7 @@ for (const suite of [
   'range-layout',
   'draft',
   'ellipsis-layout',
+  'menu',
   'mindmap',
   'export-text',
   'data-fonts',

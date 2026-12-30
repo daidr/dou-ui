@@ -54,9 +54,15 @@ export interface MenuProps {
    * Without hover (touch screens) they always show.
    */
   actionsVisible?: MenuActionsVisible
+  /**
+   * Reserve space across the whole item, or let a custom line in the label
+   * use `--dou-menu-actions-space`. In `line` mode actions align to the bottom.
+   */
+  actionsReserve?: MenuActionsReserve
 }
 
 export type MenuActionsVisible = 'always' | 'hover'
+export type MenuActionsReserve = 'item' | 'line'
 
 export interface MenuEmits {
   'update:modelValue': [key: MenuKey]

@@ -55,6 +55,14 @@
 
 <DocDemo src="menu/actions" />
 
+### 只在操作所在行留位
+
+多行菜单项可以设置 `actions-reserve="line"`。操作区默认贴齐内容底部，标题换行时也跟随末行。给 `label` 插槽里与操作并排的那一行设置 `padding-inline-end: var(--dou-menu-actions-space)`，其余行就能用满整列。这个值包含操作区的实测宽度和 6px 间距，随链接宽度变化；悬停前后留位相同，空操作区留位为零。
+
+下面的 220px 菜单只在审阅统计行给 PR 链接留位。`--dou-menu-actions-height` 与统计行的行高相同。标题和摘要在示例里单行省略，标题需要换行时可给 `.title` 设置 `white-space: normal; overflow-wrap: anywhere`。
+
+<DocDemo src="menu/actions-line" />
+
 ## 右键菜单
 
 用 [ContextMenu](./context-menu) 包住菜单，在 `itemContextmenu` 事件里记下是哪一项，再在右键菜单的 `select` 里处理。事件的参数是该项的 `MenuItemOption` 和原生事件。右键和聚焦时按菜单键都会触发；在 ContextMenu 的触发区域里，触摸屏上长按也会触发。子菜单的开关、禁用的项也一样。
@@ -111,6 +119,7 @@ function onItemContextmenu(item: MenuItemOption, event: MouseEvent) {
 | `collapsed`      | 竖向时收成一列图标                    | `boolean`                    | `false`      |
 | `accordion`      | 同一层最多展开一个子菜单              | `boolean`                    | `false`      |
 | `actionsVisible` | `actions` 插槽的按钮何时显示          | `'always' \| 'hover'`        | `'hover'`    |
+| `actionsReserve` | 整项自动留位，或由插槽在指定行留位    | `'item' \| 'line'`           | `'item'`     |
 
 ### MenuOption
 
@@ -141,14 +150,16 @@ function onItemContextmenu(item: MenuItemOption, event: MouseEvent) {
 
 ### CSS 变量
 
-| 变量                           | 说明                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------- |
-| `--dou-menu-item-height`       | 行高                                                                         |
-| `--dou-menu-padding-y`         | 菜单项的上下内边距，也作为操作区的默认顶部偏移                               |
-| `--dou-menu-indent`            | 每一级的缩进                                                                 |
-| `--dou-menu-selected-bg`       | 当前项的底色                                                                 |
-| `--dou-menu-title-height`      | 带说明的项里名称那一行的高度                                                 |
-| `--dou-menu-description-gap`   | 带说明的项里名称与说明之间的间距                                             |
-| `--dou-menu-description-width` | 菜单不设宽度时，为说明留出的宽度                                             |
-| `--dou-menu-actions-top`       | `actions` 操作区距行顶的偏移，默认跟随 `--dou-menu-padding-y`（`0px`）       |
-| `--dou-menu-actions-height`    | `actions` 操作区的垂直居中高度，默认扣除上下 `--dou-menu-padding-y` 后的行高 |
+| 变量                           | 说明                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `--dou-menu-item-height`       | 行高                                                                                             |
+| `--dou-menu-padding-y`         | 菜单项的上下内边距，也作为操作区的默认顶部偏移                                                   |
+| `--dou-menu-indent`            | 每一级的缩进                                                                                     |
+| `--dou-menu-selected-bg`       | 当前项的底色                                                                                     |
+| `--dou-menu-title-height`      | 带说明的项里名称那一行的高度                                                                     |
+| `--dou-menu-description-gap`   | 带说明的项里名称与说明之间的间距                                                                 |
+| `--dou-menu-description-width` | 菜单不设宽度时，为说明留出的宽度                                                                 |
+| `--dou-menu-actions-top`       | 操作区距行顶的偏移。`item` 默认跟随上下内边距；`line` 默认对齐内容底部，设置此值可改为从顶部定位 |
+| `--dou-menu-actions-height`    | 操作区的垂直居中高度。`item` 默认为行高减去上下内边距，`line` 默认为操作内容高度                 |
+| `--dou-menu-actions-width`     | 当前项操作区的实测宽度，供插槽读取，空操作区为 `0px`                                             |
+| `--dou-menu-actions-space`     | `line` 下指定行应预留的宽度，含 6px 间距；空操作区或 `item` 下为 `0px`                           |

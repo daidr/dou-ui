@@ -14,6 +14,7 @@
     --dou-menu-padding-x: 10px;
     --dou-menu-gap: 8px;
     --dou-menu-icon-size: 16px;
+    --dou-menu-arrow-size: 14px;
     --dou-menu-indent: calc(var(--dou-menu-icon-size) + var(--dou-menu-gap));
     --dou-menu-hover-bg: color-mix(in oklab, var(--dou-color-text) 4%, transparent);
     --dou-menu-selected-bg: color-mix(in oklab, var(--dou-color-text) 7%, transparent);
@@ -42,6 +43,7 @@
 
   .dou-menu__item {
     --dou-menu-level: 0;
+    --dou-menu-actions-space: 0px;
 
     display: flex;
     align-items: center;
@@ -128,14 +130,18 @@
    * with one. The icon and the arrow stay on the title line; the description
    * wraps below in a quieter, smaller type and never widens the menu.
    */
+  .dou-menu__item.is-described,
+  .dou-menu__item.is-described + .dou-menu__actions {
+    --dou-menu-description-padding: calc(
+      (var(--dou-menu-item-height) - var(--dou-menu-title-height, 16px)) / 2
+    );
+  }
+
   .dou-menu__item.is-described {
     align-items: flex-start;
     height: auto;
     min-height: var(--dou-menu-item-height);
-    padding-block: var(
-      --dou-menu-padding-y,
-      calc((var(--dou-menu-item-height) - var(--dou-menu-title-height, 16px)) / 2)
-    );
+    padding-block: var(--dou-menu-padding-y, var(--dou-menu-description-padding));
 
     & > .dou-menu__arrow {
       margin-block: calc((var(--dou-menu-title-height, 16px) - 1em) / 2);
@@ -180,7 +186,7 @@
     flex-shrink: 0;
     width: 1em;
     height: 1em;
-    font-size: 14px;
+    font-size: var(--dou-menu-arrow-size);
     color: var(--dou-color-text-tertiary);
     transition: transform var(--dou-motion-duration-normal) var(--dou-motion-easing);
 
@@ -202,6 +208,11 @@
    * this row (not a row nested under it) to be hovered or focused, or for
    * the item to be the current one.
    */
+  .dou-menu__entry {
+    /* A nested item never inherits the width of its parent's actions. */
+    --dou-menu-actions-width: 0px;
+  }
+
   .dou-menu__entry:has(> .dou-menu__actions) {
     position: relative;
   }
@@ -228,6 +239,59 @@
 
   .dou-menu__entry:has(> .dou-menu__actions) > .dou-menu__item {
     padding-inline-end: calc(var(--dou-menu-actions-width, 0px) + 12px);
+  }
+
+  /* Keep a full line box beside bottom-aligned actions. Trimming it to
+     the cap height would put the action text above the description. */
+  .dou-menu--actions-line .dou-menu__description {
+    text-box: normal;
+  }
+
+  /* Use the first grid row as the actions' containing block. Its bottom
+     follows a wrapping label, but never an expanded list below the item. */
+  .dou-menu--actions-line .dou-menu__entry:has(> .dou-menu__actions) {
+    --dou-menu-actions-gap: 6px;
+    display: grid;
+    grid-template: auto / minmax(0, 1fr);
+
+    & > .dou-menu__item {
+      padding-inline-end: var(--dou-menu-padding-x);
+
+      &:has(+ .dou-menu__actions[data-has-width]) {
+        --dou-menu-actions-space: calc(var(--dou-menu-actions-width) + var(--dou-menu-actions-gap));
+      }
+    }
+
+    & > .dou-menu__actions {
+      grid-area: 1 / 1 / 2 / 2;
+      inset-block-start: var(--dou-menu-actions-top, auto);
+      inset-block-end: 0;
+      margin-block-end: var(--dou-menu-padding-y, 0px);
+      inset-inline-end: var(--dou-menu-padding-x);
+      height: var(--dou-menu-actions-height, max-content);
+
+      /* Keep the touch target off adjacent lines and the text before it. */
+      @media (pointer: coarse) {
+        & .dou-button::after,
+        & .dou-copy-button::after {
+          inset-block: 0;
+          inset-inline-start: clamp(calc(-1 * var(--dou-menu-actions-gap)), calc(50% - 20px), 0px);
+        }
+      }
+    }
+
+    & > .dou-menu__item.is-described + .dou-menu__actions {
+      /* With an auto item height the calculated padding is invalid. The
+         margin then falls back to zero without losing the bottom anchor. */
+      margin-block-end: var(--dou-menu-padding-y, var(--dou-menu-description-padding));
+    }
+
+    /* The submenu arrow occupies a column after the label. */
+    & > .dou-menu__item[aria-expanded] + .dou-menu__actions {
+      inset-inline-end: calc(
+        var(--dou-menu-padding-x) + var(--dou-menu-gap) + var(--dou-menu-arrow-size)
+      );
+    }
   }
 
   /* the buttons are part of the row: over them, the row stays hovered */

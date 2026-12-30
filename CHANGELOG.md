@@ -7,6 +7,12 @@ DouUI 的所有包（`dou-ui`、`@dou-ui/theme`、`@dou-ui/icons` 以及生态�
 
 这个文件由发版脚本生成：改动先以碎片文件记在 [`.changes/`](./.changes/README.md) 里，发布时汇总到这里。
 
+## 0.1.0-alpha.42 · 2026-12-30
+
+### 新增
+
+- **dou-ui、@dou-ui/theme**：`DouMenu` 支持 `actions-reserve="line"`，操作区随末行对齐，`label` 插槽可用 `--dou-menu-actions-space` 只在同一行留位，让标题和摘要用满整列。 ([#606](https://github.com/daidr/dou-ui/pull/606))
+
 ## 0.1.0-alpha.41 · 2026-12-29
 
 ### 修复

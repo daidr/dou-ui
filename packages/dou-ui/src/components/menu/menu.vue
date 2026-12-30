@@ -29,6 +29,7 @@ const props = withDefaults(defineProps<MenuProps>(), {
   collapsed: false,
   accordion: false,
   actionsVisible: 'hover',
+  actionsReserve: 'item',
 })
 const model = defineModel<MenuKey>()
 const expandedModel = defineModel<MenuKey[]>('expanded')
@@ -257,6 +258,7 @@ function onKeydown(event: KeyboardEvent) {
       ns.b(),
       ns.m(mode),
       ns.m(`actions-${actionsVisible}`),
+      actionsReserve === 'line' && ns.m('actions-line'),
       ns.is('collapsed', collapsed && mode === 'vertical'),
     ]"
     data-dou-menu-root=""

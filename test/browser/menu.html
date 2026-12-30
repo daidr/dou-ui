@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN" data-dou-theme="light">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>菜单操作行</title>
+  <style>
+    .wide {
+      width: 382px !important;
+    }
+    .wide .title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, h, ref } from 'vue'
+    import { DouMenu } from 'dou-ui'
+    import 'dou-ui/style.css'
+    import Reviews from '../../docs/examples/menu/actions-line.vue'
+
+    const pr = ref(355)
+    const parent = {
+      key: 'parent',
+      label: '检查可换行的讨论串标题和独立操作区在窄屏侧边栏中的对齐方式',
+      summary: '标题换行时统计和链接跟随末行',
+      time: '10:28',
+      progress: '2/3',
+      reviews: 1,
+      added: 1268,
+      removed: 1039,
+    }
+    createApp({
+      render: () => [
+        h(Reviews, { id: 'narrow' }),
+        h(Reviews, {
+          id: 'wide',
+          class: 'wide',
+          actionsVisible: 'hover',
+          expanded: ['parent'],
+          items: [{ ...parent, pr: pr.value, children: [{ ...parent, key: 'child' }] }],
+          onClick(event) {
+            if (event.target.closest('a')) {
+              event.preventDefault()
+              pr.value = pr.value === 355 ? 12345 : null
+            }
+          },
+        }),
+        h(Reviews, {
+          id: 'default',
+          actionsReserve: 'item',
+          style: '--dou-menu-actions-top: 52px',
+        }),
+      ],
+    })
+      .component('DouMenu', DouMenu)
+      .mount('#app')
+  </script>
+</html>

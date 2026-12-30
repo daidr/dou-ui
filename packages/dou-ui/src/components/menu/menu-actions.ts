@@ -17,10 +17,12 @@ export default defineComponent({
     const menu = inject(menuKey)!
 
     const el = shallowRef<HTMLElement | null>(null)
-    const setEl = (value: unknown) => (el.value = value instanceof HTMLElement ? value : null)
+    const setEl = (value: unknown) => {
+      if (!value) el.value?.parentElement?.style.removeProperty('--dou-menu-actions-width')
+      el.value = value instanceof HTMLElement ? value : null
+    }
 
-    // The item keeps clear of the actions laid over its end: it takes their
-    // width as end padding (see menu.css).
+    // The whole item or a line in its label keeps clear of this width.
     useResizeObserver(el, ([entry]) => {
       const li = el.value?.parentElement
       if (li && entry)

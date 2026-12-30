@@ -144,6 +144,35 @@ describe('DouMenu', () => {
     expect(wrapper.findComponent({ name: 'DouMenuActions' }).exists()).toBe(false)
   })
 
+  it('opts into line reservation without changing the link or item event boundaries', async () => {
+    const wrapper = mount(DouMenu, {
+      props: { items: [{ key: 'a', label: '审阅' }] },
+      slots: { actions: () => h('a', { href: '#pr' }, 'PR') },
+      attachTo: document.body,
+    })
+    const link = wrapper.get<HTMLAnchorElement>('a')
+    const button = wrapper.get('button')
+    expect(wrapper.classes()).not.toContain('dou-menu--actions-line')
+    link.element.focus()
+    await wrapper.setProps({ actionsReserve: 'line' })
+    expect(wrapper.classes()).toContain('dou-menu--actions-line')
+    expect(document.activeElement).toBe(link.element)
+    expect(button.element.contains(link.element)).toBe(false)
+    await link.trigger('contextmenu')
+    await link.trigger('click')
+    expect(wrapper.emitted('itemContextmenu')).toBeUndefined()
+    expect(wrapper.emitted('select')).toBeUndefined()
+    await button.trigger('click')
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    await wrapper.setProps({ actionsReserve: 'item' })
+    expect(wrapper.classes()).not.toContain('dou-menu--actions-line')
+    await wrapper.setProps({ actionsReserve: 'line', collapsed: true })
+    expect(wrapper.find('.dou-menu__actions').exists()).toBe(false)
+    await wrapper.setProps({ collapsed: false, mode: 'horizontal' })
+    expect(wrapper.find('.dou-menu__actions').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('opens the submenus around the current item and marks it', () => {
     const { wrapper } = make({ modelValue: 'members' })
     expect(item(wrapper, '项目').attributes('aria-expanded')).toBe('true')

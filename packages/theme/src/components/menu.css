@@ -241,6 +241,12 @@
     padding-inline-end: calc(var(--dou-menu-actions-width, 0px) + 12px);
   }
 
+  /* Keep a full line box beside bottom-aligned actions. Trimming it to
+     the cap height would put the action text above the description. */
+  .dou-menu--actions-line .dou-menu__description {
+    text-box: normal;
+  }
+
   /* Use the first grid row as the actions' containing block. Its bottom
      follows a wrapping label, but never an expanded list below the item. */
   .dou-menu--actions-line .dou-menu__entry:has(> .dou-menu__actions) {
@@ -248,20 +254,34 @@
     grid-template: auto / minmax(0, 1fr);
 
     & > .dou-menu__item {
-      --dou-menu-actions-space: calc(var(--dou-menu-actions-width) + 6px);
+      /* A mounted slot can still measure zero, for instance with v-show. */
+      --dou-menu-actions-space: calc(
+        var(--dou-menu-actions-width) + 6px * sign(var(--dou-menu-actions-width))
+      );
       padding-inline-end: var(--dou-menu-padding-x);
     }
 
     & > .dou-menu__actions {
       grid-area: 1 / 1 / 2 / 2;
       inset-block-start: var(--dou-menu-actions-top, auto);
-      inset-block-end: var(--dou-menu-padding-y, 0px);
+      inset-block-end: 0;
+      margin-block-end: var(--dou-menu-padding-y, 0px);
       inset-inline-end: var(--dou-menu-padding-x);
       height: var(--dou-menu-actions-height, max-content);
+
+      /* The lines above and below still belong to the menu item. */
+      @media (pointer: coarse) {
+        & .dou-button::after,
+        & .dou-copy-button::after {
+          inset-block: 0;
+        }
+      }
     }
 
     & > .dou-menu__item.is-described + .dou-menu__actions {
-      inset-block-end: var(--dou-menu-padding-y, var(--dou-menu-description-padding));
+      /* With an auto item height the calculated padding is invalid. The
+         margin then falls back to zero without losing the bottom anchor. */
+      margin-block-end: var(--dou-menu-padding-y, var(--dou-menu-description-padding));
     }
 
     /* The submenu arrow occupies a column after the label. */

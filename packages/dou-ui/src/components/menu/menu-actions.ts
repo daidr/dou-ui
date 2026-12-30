@@ -6,6 +6,12 @@ import { rendersSomething } from '../../utils/slot'
 import { menuKey } from './menu'
 import type { MenuItemOption } from './menu'
 
+// Reading the reactive ref while clearing it schedules a second update
+// on older Vue versions, losing the row saved for focus restoration.
+function clearWidth({ el }: VNode) {
+  if (el instanceof HTMLElement) el.parentElement?.style.removeProperty('--dou-menu-actions-width')
+}
+
 export default defineComponent({
   name: 'DouMenuActions',
   props: {
@@ -17,10 +23,7 @@ export default defineComponent({
     const menu = inject(menuKey)!
 
     const el = shallowRef<HTMLElement | null>(null)
-    const setEl = (value: unknown) => {
-      if (!value) el.value?.parentElement?.style.removeProperty('--dou-menu-actions-width')
-      el.value = value instanceof HTMLElement ? value : null
-    }
+    const setEl = (value: unknown) => (el.value = value instanceof HTMLElement ? value : null)
 
     // The whole item or a line in its label keeps clear of this width.
     useResizeObserver(el, ([entry]) => {
@@ -51,7 +54,7 @@ export default defineComponent({
       const nodes = menu.actionsSlot()?.({ item: props.item, selected: props.selected }) as
         VNode[] | undefined
       return rendersSomething(nodes)
-        ? h('span', { ref: setEl, class: ns.e('actions') }, nodes)
+        ? h('span', { ref: setEl, class: ns.e('actions'), onVnodeBeforeUnmount: clearWidth }, nodes)
         : null
     }
   },

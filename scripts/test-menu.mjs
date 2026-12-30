@@ -97,6 +97,30 @@ try {
   await page.keyboard.press('ArrowDown')
   assert.ok(await wide.locator('ul ul button:focus').count())
 
+  await page.locator('#dismiss .dou-button').click()
+  assert.ok(
+    await page.locator('#dismiss .dou-menu__item:focus').count(),
+    'default item regains focus',
+  )
+
+  const described = page.locator('#described')
+  const action = await described.locator('.dou-menu__actions').boundingBox()
+  const description = await described.locator('.dou-menu__description').boundingBox()
+  assert.equal(description.height, 24)
+  assert.ok(Math.abs(action.y + action.height - description.y - description.height) < 1)
+  const space = () =>
+    described.locator('.stats').evaluate(async (el) => {
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      return parseFloat(getComputedStyle(el).paddingInlineEnd)
+    })
+  const before = await space()
+  assert.ok(Math.abs(before - action.width - 6) < 1)
+  await page.locator('#toggle').click()
+  assert.equal(await space(), 0)
+  await page.locator('#toggle').click()
+  assert.equal(await space(), before)
+
   const touch = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 720 } })
   await touch.goto(url)
   const mobile = touch.locator('#wide')
@@ -106,6 +130,15 @@ try {
   assert.equal(await mobile.locator('button').first().getAttribute('aria-expanded'), 'true')
   await touch.locator('#narrow .title').first().tap()
   assert.equal(await touch.locator('#narrow [aria-current="page"]').count(), 1)
+
+  const progress = touch.locator('#buttons .progress')
+  await progress.scrollIntoViewIfNeeded()
+  const box = await progress.boundingBox()
+  await touch.touchscreen.tap(box.x + box.width - 10, box.y + box.height - 4)
+  const stats = touch.locator('#buttons .stats')
+  assert.equal(await stats.textContent(), '审阅 0 次，选择 1 次')
+  await touch.locator('#buttons .dou-button').tap()
+  assert.equal(await stats.textContent(), '审阅 1 次，选择 1 次')
 } finally {
   await browser?.close()
   await server.close()

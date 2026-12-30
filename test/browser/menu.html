@@ -18,6 +18,7 @@
     import { DouMenu } from 'dou-ui'
     import 'dou-ui/style.css'
     import Reviews from '../../docs/examples/menu/actions-line.vue'
+    import Actions from './menu-actions.vue'
 
     const pr = ref(355)
     const parent = {
@@ -51,6 +52,7 @@
           actionsReserve: 'item',
           style: '--dou-menu-actions-top: 52px',
         }),
+        h(Actions),
       ],
     })
       .component('DouMenu', DouMenu)

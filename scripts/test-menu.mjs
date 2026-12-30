@@ -132,13 +132,23 @@ try {
   assert.equal(await touch.locator('#narrow [aria-current="page"]').count(), 1)
 
   const progress = touch.locator('#buttons .progress')
-  await progress.scrollIntoViewIfNeeded()
+  await touch.locator('#buttons').scrollIntoViewIfNeeded()
   const box = await progress.boundingBox()
   await touch.touchscreen.tap(box.x + box.width - 10, box.y + box.height - 4)
   const stats = touch.locator('#buttons .stats')
   assert.equal(await stats.textContent(), '审阅 0 次，选择 1 次')
-  await touch.locator('#buttons .dou-button').tap()
-  assert.equal(await stats.textContent(), '审阅 1 次，选择 1 次')
+  const icon = touch.locator('#buttons .dou-button.is-icon-only')
+  const text = await stats.locator('span').boundingBox()
+  const button = await icon.boundingBox()
+  assert.ok(Math.abs(button.x - text.x - text.width - 6) < 1)
+  const edge = { x: text.x + text.width - 1, y: text.y + text.height / 2 }
+  assert.ok(
+    await stats.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), edge),
+  )
+  await touch.touchscreen.tap(edge.x, edge.y)
+  assert.equal(await stats.textContent(), '审阅 0 次，选择 2 次')
+  await icon.tap()
+  assert.equal(await stats.textContent(), '审阅 1 次，选择 2 次')
 } finally {
   await browser?.close()
   await server.close()

@@ -1,4 +1,5 @@
 <script setup>
+import { CheckIcon } from '@dou-ui/icons'
 import { ref } from 'vue'
 import { DouButton, DouMenu } from 'dou-ui'
 
@@ -34,11 +35,13 @@ const selections = ref(0)
       <span class="lines">
         <span>{{ item.label }}</span>
         <span class="progress">3/4</span>
-        <span class="stats">审阅 {{ actions }} 次，选择 {{ selections }} 次</span>
+        <span class="stats"
+          ><span>审阅 {{ actions }} 次，选择 {{ selections }} 次</span></span
+        >
       </span>
     </template>
     <template #actions>
-      <DouButton size="xs" @click="actions++">审阅</DouButton>
+      <DouButton size="xs" aria-label="审阅" @click="actions++"><CheckIcon /></DouButton>
     </template>
   </DouMenu>
 </template>
@@ -61,7 +64,8 @@ nav {
   gap: 2px;
   line-height: 20px;
 }
-.progress {
+.progress,
+.lines .stats {
   text-align: end;
 }
 .stats {

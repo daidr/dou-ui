@@ -28,8 +28,11 @@ export default defineComponent({
     // The whole item or a line in its label keeps clear of this width.
     useResizeObserver(el, ([entry]) => {
       const li = el.value?.parentElement
-      if (li && entry)
-        li.style.setProperty('--dou-menu-actions-width', `${entry.contentRect.width}px`)
+      if (!li || !entry) return
+      const { width } = entry.contentRect
+      li.style.setProperty('--dou-menu-actions-width', `${width}px`)
+      // A mounted slot can still measure zero, for instance with v-show.
+      entry.target.toggleAttribute('data-has-width', width > 0)
     })
 
     // A button that goes away once pressed ("done") would leave the focus on

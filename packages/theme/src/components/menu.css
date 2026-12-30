@@ -250,15 +250,16 @@
   /* Use the first grid row as the actions' containing block. Its bottom
      follows a wrapping label, but never an expanded list below the item. */
   .dou-menu--actions-line .dou-menu__entry:has(> .dou-menu__actions) {
+    --dou-menu-actions-gap: 6px;
     display: grid;
     grid-template: auto / minmax(0, 1fr);
 
     & > .dou-menu__item {
-      /* A mounted slot can still measure zero, for instance with v-show. */
-      --dou-menu-actions-space: calc(
-        var(--dou-menu-actions-width) + 6px * sign(var(--dou-menu-actions-width))
-      );
       padding-inline-end: var(--dou-menu-padding-x);
+
+      &:has(+ .dou-menu__actions[data-has-width]) {
+        --dou-menu-actions-space: calc(var(--dou-menu-actions-width) + var(--dou-menu-actions-gap));
+      }
     }
 
     & > .dou-menu__actions {
@@ -269,11 +270,12 @@
       inset-inline-end: var(--dou-menu-padding-x);
       height: var(--dou-menu-actions-height, max-content);
 
-      /* The lines above and below still belong to the menu item. */
+      /* Keep the touch target off adjacent lines and the text before it. */
       @media (pointer: coarse) {
         & .dou-button::after,
         & .dou-copy-button::after {
           inset-block: 0;
+          inset-inline-start: clamp(calc(-1 * var(--dou-menu-actions-gap)), calc(50% - 20px), 0px);
         }
       }
     }
